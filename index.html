@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Medieval Battle</title>
+  </head>
+  <body>
+    <div id="main-menu">
+      <div id="menu-panel">
+        <h1 class="menu-title">Medieval Battle</h1>
+
+        <div class="menu-group">
+          <div class="menu-label-row">
+            <span class="menu-label">Mode</span>
+          </div>
+          <div id="menu-modes"></div>
+        </div>
+
+        <div class="menu-group">
+          <div class="menu-label-row">
+            <span class="menu-label">Map</span>
+          </div>
+          <div id="menu-maps"></div>
+        </div>
+
+        <div class="menu-group">
+          <div class="menu-label-row">
+            <span class="menu-label">Teams</span>
+            <span class="menu-summary" id="menu-teams-summary">3 vs 3</span>
+          </div>
+
+          <div class="team-row">
+            <div class="team-row-top">
+              <span class="team-tag">
+                <span class="team-swatch blue"></span>
+                Blue
+                <span class="team-sub" id="menu-blue-sub">(You + 2)</span>
+              </span>
+              <span class="stepper">
+                <button class="step-btn" id="menu-blue-minus" type="button" aria-label="Decrease Blue team">&minus;</button>
+                <span class="step-val" id="menu-blue-count">3</span>
+                <button class="step-btn" id="menu-blue-plus" type="button" aria-label="Increase Blue team">+</button>
+              </span>
+            </div>
+            <input class="team-slider blue" id="menu-blue-slider" type="range" min="1" max="20" value="3" />
+          </div>
+
+          <div class="team-row">
+            <div class="team-row-top">
+              <span class="team-tag">
+                <span class="team-swatch red"></span>
+                Red
+                <span class="team-sub" id="menu-red-sub">(3 bots)</span>
+              </span>
+              <span class="stepper">
+                <button class="step-btn" id="menu-red-minus" type="button" aria-label="Decrease Red team">&minus;</button>
+                <span class="step-val" id="menu-red-count">3</span>
+                <button class="step-btn" id="menu-red-plus" type="button" aria-label="Increase Red team">+</button>
+              </span>
+            </div>
+            <input class="team-slider red" id="menu-red-slider" type="range" min="1" max="20" value="3" />
+          </div>
+
+          <div class="ratio-bar" aria-hidden="true">
+            <div id="menu-ratio-blue"></div>
+            <div id="menu-ratio-red"></div>
+          </div>
+
+          <div id="menu-presets">
+            <div class="preset-group">
+              <button class="preset-btn" type="button" data-blue="3" data-red="3">3v3</button>
+              <button class="preset-btn" type="button" data-blue="6" data-red="6">6v6</button>
+              <button class="preset-btn" type="button" data-blue="12" data-red="12">12v12</button>
+              <button class="preset-btn" type="button" data-blue="1" data-red="8">1v8</button>
+            </div>
+            <button class="preset-btn" type="button" data-action="equal">Equal</button>
+          </div>
+        </div>
+
+        <button id="menu-play-btn" type="button">Play</button>
+      </div>
+    </div>
+
+    <div id="crosshair"></div>
+
+    <div id="markers-layer">
+      <div id="marker-blue" class="world-marker blue">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M5 3a1 1 0 0 1 2 0v1h11.5a.5.5 0 0 1 .4.8L16.5 8l2.4 3.2a.5.5 0 0 1-.4.8H7v9a1 1 0 1 1-2 0V3z"/>
+        </svg>
+        <span id="marker-blue-text"></span>
+      </div>
+      <div id="marker-red" class="world-marker red">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M5 3a1 1 0 0 1 2 0v1h11.5a.5.5 0 0 1 .4.8L16.5 8l2.4 3.2a.5.5 0 0 1-.4.8H7v9a1 1 0 1 1-2 0V3z"/>
+        </svg>
+        <span id="marker-red-text"></span>
+      </div>
+      <div id="marker-base" class="world-marker gold">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 2 4 7v6c0 5 3.4 8.7 8 9.9 4.6-1.2 8-4.9 8-9.9V7l-8-5z"/>
+        </svg>
+        <span id="marker-base-text"></span>
+      </div>
+    </div>
+
+    <div id="top-hud">
+      <div class="team-cluster blue-tint">
+        <span class="stat major" title="Flags captured">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M5 3a1 1 0 0 1 2 0v1h11.5a.5.5 0 0 1 .4.8L16.5 8l2.4 3.2a.5.5 0 0 1-.4.8H7v9a1 1 0 1 1-2 0V3z"/>
+          </svg>
+          <span id="flags-blue">0</span>
+        </span>
+        <span class="stat muted" title="Kills">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.5 17.5 3 6V3h3l11.5 11.5"/>
+            <path d="M13 19l6-6"/>
+            <path d="M16 16l4 4"/>
+            <path d="M19 21l2-2"/>
+          </svg>
+          <span id="kills-blue">0</span>
+        </span>
+      </div>
+
+      <span class="divider"></span>
+      <span id="timer">04:00</span>
+      <span class="divider"></span>
+
+      <div class="team-cluster red-tint">
+        <span class="stat muted" title="Kills">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.5 17.5 3 6V3h3l11.5 11.5"/>
+            <path d="M13 19l6-6"/>
+            <path d="M16 16l4 4"/>
+            <path d="M19 21l2-2"/>
+          </svg>
+          <span id="kills-red">0</span>
+        </span>
+        <span class="stat major" title="Flags captured">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M5 3a1 1 0 0 1 2 0v1h11.5a.5.5 0 0 1 .4.8L16.5 8l2.4 3.2a.5.5 0 0 1-.4.8H7v9a1 1 0 1 1-2 0V3z"/>
+          </svg>
+          <span id="flags-red">0</span>
+        </span>
+      </div>
+    </div>
+
+    <div id="event-banner"></div>
+
+    <div id="bottom-hud">
+      <div id="kill-toast">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.5 17.5 3 6V3h3l11.5 11.5"/>
+          <path d="M13 19l6-6"/>
+          <path d="M16 16l4 4"/>
+          <path d="M19 21l2-2"/>
+        </svg>
+        <span id="kill-toast-text"></span>
+      </div>
+      <div id="status-badge"></div>
+      <div id="carrier-badge">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M5 3a1 1 0 0 1 2 0v1h11.5a.5.5 0 0 1 .4.8L16.5 8l2.4 3.2a.5.5 0 0 1-.4.8H7v9a1 1 0 1 1-2 0V3z"/>
+        </svg>
+        <span>CARRYING FLAG</span>
+      </div>
+      <div id="hp-wrap">
+        <div id="hp-fill"></div>
+        <div id="hp-text">120 / 120 · Knight</div>
+      </div>
+      <div id="combat-row">
+        <div id="guard-wrap" title="Guard">
+          <div id="guard-fill"></div>
+        </div>
+        <div id="special-box" class="ready">Q · DASH</div>
+      </div>
+    </div>
+
+    <div id="scoreboard">
+      <div class="sb-frame" id="scoreboard-content"></div>
+    </div>
+
+    <div id="hint">Click: lock · WASD: move · Space: jump · LMB/F: attack · RMB/Shift: block · Q/E: special · 1-4: class · Tab: scores · P: pause</div>
+    <div id="center-msg"></div>
+
+    <div id="pause-menu">
+      <div class="pause-card">
+        <div class="pause-title">PAUSED</div>
+        <div class="pause-actions">
+          <button id="resume-btn" class="ui-btn primary" type="button">Resume (P)</button>
+          <button id="pause-menu-btn" class="ui-btn secondary" type="button">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="match-end">
+      <div id="match-end-card">
+        <div id="match-end-title">VICTORY</div>
+        <div id="match-end-stats"></div>
+        <div id="match-end-board"></div>
+        <div id="match-end-actions">
+          <button id="end-menu-btn" class="ui-btn secondary" type="button">Main Menu</button>
+          <button id="restart-btn" class="ui-btn primary" type="button">Play Again (R)</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
