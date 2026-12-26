@@ -1,23 +1,27 @@
 import * as THREE from 'three';
-import { UNIT_FEET_OFFSET, UNIT_HALF_HEIGHT, UNIT_RADIUS } from '../config';
+import { UNIT_FEET_OFFSET, UNIT_HALF_HEIGHT } from '../config';
 import type { MapData } from '../maps/types';
 import type { SimState, Team, Unit } from '../types';
+import {
+  type CharacterAnimState,
+  createCharacterAnimState,
+  resetCharacterAnimState,
+  updateCharacterAnimation,
+} from './characterAnim';
+import {
+  type CharacterRig,
+  buildCharacterRig,
+  buildSpearMesh,
+  createSharedCharacterAssets,
+  disposeCharacterRig,
+  disposeSharedCharacterAssets,
+} from './characterModels';
 
 interface UnitVisual {
   group: THREE.Group;
   modelRoot: THREE.Group;
-  bodyMat: THREE.MeshStandardMaterial;
-  swordPivot: THREE.Group;
-  shieldMesh: THREE.Mesh;
-  spearPivot: THREE.Group;
-  bowMesh: THREE.Mesh;
-  bowMat: THREE.MeshStandardMaterial;
-  quiverMesh: THREE.Mesh;
-  staffPivot: THREE.Group;
-  barrierMesh: THREE.Mesh;
-  helmCrest: THREE.Mesh;
-  stunRing: THREE.Mesh;
-  iceCageMesh: THREE.Mesh;
+  rig: CharacterRig;
+  anim: CharacterAnimState;
   hpBarGroup: THREE.Group;
   hpBarFill: THREE.Mesh;
   guardBarBg: THREE.Mesh;
@@ -45,9 +49,13 @@ export interface EntityVisuals {
     state: SimState,
     camera: THREE.Camera,
     isMenu: boolean,
-    waveTime: number
+    waveTime: number,
+    renderDt?: number
   ) => void;
+  dispose: () => void;
 }
+
+const FAR_ANIM_DIST_SQ = 38 * 38;
 
 export function createEntityVisuals(
   scene: THREE.Scene,
@@ -55,8 +63,10 @@ export function createEntityVisuals(
   shockRingGeo: THREE.BufferGeometry,
   blastSphereGeo: THREE.BufferGeometry
 ): EntityVisuals {
+  const shared = createSharedCharacterAssets();
+
   const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 3.0, 6);
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#ecc94b', metalness: 0.5, roughness: 0.35 });
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#ecc94b', metalness: 0.5, roughness: 0.35, flatShading: true });
   const clothGeo = new THREE.BoxGeometry(1.15, 0.68, 0.06);
   clothGeo.translate(0.575, 0, 0);
   const beaconGeo = new THREE.CylinderGeometry(0.16, 0.55, 14, 10, 1, true);
@@ -74,7 +84,7 @@ export function createEntityVisuals(
     clothPivot.position.set(0, 2.55, 0);
     const cloth = new THREE.Mesh(
       clothGeo,
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25 })
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, flatShading: true })
     );
     cloth.castShadow = true;
     clothPivot.add(cloth);
@@ -97,54 +107,6 @@ export function createEntityVisuals(
     blue: createFlagVisual('blue'),
     red: createFlagVisual('red'),
   };
-
-  // Shared class geometries/materials
-  const capsuleGeo = new THREE.CapsuleGeometry(UNIT_RADIUS, UNIT_HALF_HEIGHT * 2, 4, 8);
-  const noseGeo = new THREE.BoxGeometry(0.26, 0.16, 0.32);
-  const noseMat = new THREE.MeshStandardMaterial({ color: '#f6ad55' });
-  const crestGeo = new THREE.BoxGeometry(0.12, 0.24, 0.56);
-  const crestMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.5, roughness: 0.3 });
-
-  const swordGeo = new THREE.BoxGeometry(0.1, 1.35, 0.14);
-  const swordMat = new THREE.MeshStandardMaterial({ color: '#cbd5e0', metalness: 0.45, roughness: 0.35 });
-  const shieldGeo = new THREE.BoxGeometry(0.68, 0.88, 0.12);
-  const shieldMat = new THREE.MeshStandardMaterial({ color: '#4a5568', metalness: 0.4, roughness: 0.45 });
-
-  const spearShaftGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.75, 6);
-  spearShaftGeo.rotateX(Math.PI / 2);
-  const spearTipGeo = new THREE.ConeGeometry(0.09, 0.36, 4);
-  spearTipGeo.rotateX(-Math.PI / 2);
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#7b4b2a' });
-  const tipMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.65, roughness: 0.25 });
-
-  const bowGeo = new THREE.TorusGeometry(0.45, 0.045, 5, 10, Math.PI);
-  const quiverGeo = new THREE.CylinderGeometry(0.12, 0.1, 0.58, 6);
-  const quiverMat = new THREE.MeshStandardMaterial({ color: '#5b3a29' });
-
-  const staffGeo = new THREE.CylinderGeometry(0.045, 0.04, 1.85, 6);
-  const orbGeo = new THREE.SphereGeometry(0.15, 8, 8);
-  const orbMat = new THREE.MeshBasicMaterial({ color: '#67e8f9' });
-  const barrierGeo = new THREE.CylinderGeometry(0.72, 0.72, 1.25, 12, 1, true, -Math.PI * 0.36, Math.PI * 0.72);
-  const barrierMat = new THREE.MeshBasicMaterial({
-    color: '#67e8f9',
-    transparent: true,
-    opacity: 0.42,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-
-  const stunGeo = new THREE.TorusGeometry(0.42, 0.055, 6, 14);
-  stunGeo.rotateX(Math.PI / 2);
-  const stunMat = new THREE.MeshBasicMaterial({ color: '#facc15', toneMapped: false, fog: false });
-
-  const iceCageGeo = new THREE.CylinderGeometry(0.42, 0.58, 1.88, 6);
-  const iceCageMat = new THREE.MeshBasicMaterial({
-    color: '#bae6fd',
-    transparent: true,
-    opacity: 0.44,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
 
   const hpBgGeo = new THREE.PlaneGeometry(1.12, 0.15);
   const hpBgMat = new THREE.MeshBasicMaterial({
@@ -196,10 +158,10 @@ export function createEntityVisuals(
   // Medieval arrow (local +Z toward flight direction for lookAt)
   const arrowShaftGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.96, 5);
   arrowShaftGeo.rotateX(Math.PI / 2);
-  const arrowShaftMat = new THREE.MeshStandardMaterial({ color: '#6e4726', roughness: 0.85 });
+  const arrowShaftMat = new THREE.MeshStandardMaterial({ color: '#6e4726', roughness: 0.85, flatShading: true });
   const arrowHeadGeo = new THREE.ConeGeometry(0.055, 0.22, 4);
   arrowHeadGeo.rotateX(Math.PI / 2);
-  const arrowHeadMat = new THREE.MeshStandardMaterial({ color: '#cbd5e0', metalness: 0.65, roughness: 0.3 });
+  const arrowHeadMat = new THREE.MeshStandardMaterial({ color: '#cbd5e0', metalness: 0.65, roughness: 0.3, flatShading: true });
   const fletchGeoA = new THREE.BoxGeometry(0.14, 0.012, 0.22);
   const fletchGeoB = new THREE.BoxGeometry(0.012, 0.14, 0.22);
   const fletchMat = new THREE.MeshStandardMaterial({ color: '#e5e1d8', roughness: 0.9 });
@@ -256,23 +218,12 @@ export function createEntityVisuals(
 
   const _quat = new THREE.Quaternion();
   const _yAxis = new THREE.Vector3(0, 1, 0);
+  let lastSimTime = 0;
 
-  function buildSpearMesh(): THREE.Group {
-    const g = new THREE.Group();
-    const shaft = new THREE.Mesh(spearShaftGeo, woodMat);
-    shaft.position.set(0, 0, -0.55);
-    shaft.castShadow = true;
-    const tip = new THREE.Mesh(spearTipGeo, tipMat);
-    tip.position.set(0, 0, -2.05);
-    tip.castShadow = true;
-    g.add(shaft, tip);
-    return g;
-  }
-
-  function buildSpearProjectileMesh(): THREE.Group {
+  function buildSpearProjectileMesh(team: Team): THREE.Group {
     const wrapper = new THREE.Group();
-    const inner = buildSpearMesh();
-    inner.rotation.y = Math.PI;
+    const inner = buildSpearMesh(shared, team);
+    inner.rotation.y = Math.PI; // flip so tip faces local +Z for lookAt
     wrapper.add(inner);
     return wrapper;
   }
@@ -314,92 +265,13 @@ export function createEntityVisuals(
   }
 
   function createUnitVisual(u: Unit): UnitVisual {
-    const baseColor = u.isPlayer ? '#3182ce' : u.team === 'blue' ? '#2b6cb0' : '#c53030';
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: baseColor,
-      emissive: '#ff4444',
-      emissiveIntensity: 0,
-    });
-
     const group = new THREE.Group();
     const modelRoot = new THREE.Group();
     modelRoot.position.set(0, -UNIT_FEET_OFFSET, 0);
     group.add(modelRoot);
 
-    const mesh = new THREE.Mesh(capsuleGeo, bodyMat);
-    mesh.position.y = UNIT_FEET_OFFSET;
-    mesh.castShadow = true;
-    modelRoot.add(mesh);
-
-    const nose = new THREE.Mesh(noseGeo, noseMat);
-    nose.position.set(0, UNIT_FEET_OFFSET + 0.45, -0.42);
-    modelRoot.add(nose);
-
-    const helmCrest = new THREE.Mesh(crestGeo, crestMat);
-    helmCrest.position.set(0, UNIT_FEET_OFFSET + 0.96, -0.02);
-    helmCrest.castShadow = true;
-    modelRoot.add(helmCrest);
-
-    const swordPivot = new THREE.Group();
-    swordPivot.position.set(0.5, UNIT_FEET_OFFSET + 0.15, -0.25);
-    const swordBlade = new THREE.Mesh(swordGeo, swordMat);
-    swordBlade.position.set(0, 0.55, 0);
-    swordBlade.castShadow = true;
-    swordPivot.add(swordBlade);
-    modelRoot.add(swordPivot);
-
-    const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-    shieldMesh.position.set(-0.5, UNIT_FEET_OFFSET + 0.2, -0.35);
-    shieldMesh.rotation.y = 0.35;
-    shieldMesh.castShadow = true;
-    modelRoot.add(shieldMesh);
-
-    const spearPivot = new THREE.Group();
-    spearPivot.position.set(0.46, UNIT_FEET_OFFSET + 0.18, 0.35);
-    const spearObj = buildSpearMesh();
-    spearPivot.add(spearObj);
-    modelRoot.add(spearPivot);
-
-    const bowMat = new THREE.MeshStandardMaterial({
-      color: '#744210',
-      emissive: '#f59e0b',
-      emissiveIntensity: 0,
-    });
-    const bowMesh = new THREE.Mesh(bowGeo, bowMat);
-    bowMesh.position.set(-0.34, UNIT_FEET_OFFSET + 0.25, -0.45);
-    bowMesh.rotation.set(0, Math.PI / 2, -Math.PI / 2);
-    modelRoot.add(bowMesh);
-
-    const quiverMesh = new THREE.Mesh(quiverGeo, quiverMat);
-    quiverMesh.position.set(0.14, UNIT_FEET_OFFSET + 0.28, 0.42);
-    quiverMesh.rotation.z = -0.32;
-    modelRoot.add(quiverMesh);
-
-    const staffPivot = new THREE.Group();
-    staffPivot.position.set(0.48, UNIT_FEET_OFFSET + 0.05, -0.22);
-    const staffPole = new THREE.Mesh(staffGeo, woodMat);
-    staffPole.position.y = 0.52;
-    staffPole.castShadow = true;
-    const staffOrb = new THREE.Mesh(orbGeo, orbMat);
-    staffOrb.position.y = 1.5;
-    staffPivot.add(staffPole, staffOrb);
-    modelRoot.add(staffPivot);
-
-    const barrierMesh = new THREE.Mesh(barrierGeo, barrierMat);
-    barrierMesh.position.set(0, UNIT_FEET_OFFSET + 0.15, 0);
-    barrierMesh.rotation.y = Math.PI;
-    barrierMesh.visible = false;
-    modelRoot.add(barrierMesh);
-
-    const stunRing = new THREE.Mesh(stunGeo, stunMat);
-    stunRing.position.set(0, UNIT_FEET_OFFSET + 1.15, 0);
-    stunRing.visible = false;
-    modelRoot.add(stunRing);
-
-    const iceCageMesh = new THREE.Mesh(iceCageGeo, iceCageMat);
-    iceCageMesh.position.set(0, UNIT_FEET_OFFSET, 0);
-    iceCageMesh.visible = false;
-    modelRoot.add(iceCageMesh);
+    const rig = buildCharacterRig(shared, u.role, u.team, u.isPlayer);
+    modelRoot.add(rig.root);
 
     const hpBarGroup = new THREE.Group();
     const hpBg = new THREE.Mesh(hpBgGeo, hpBgMat);
@@ -422,18 +294,8 @@ export function createEntityVisuals(
     return {
       group,
       modelRoot,
-      bodyMat,
-      swordPivot,
-      shieldMesh,
-      spearPivot,
-      bowMesh,
-      bowMat,
-      quiverMesh,
-      staffPivot,
-      barrierMesh,
-      helmCrest,
-      stunRing,
-      iceCageMesh,
+      rig,
+      anim: createCharacterAnimState(u),
       hpBarGroup,
       hpBarFill,
       guardBarBg,
@@ -446,9 +308,21 @@ export function createEntityVisuals(
   return {
     setMap(nextMap) {
       activeMap = nextMap;
+      lastSimTime = 0;
     },
 
-    syncAll(state, camera, isMenu, waveTime) {
+    syncAll(state, camera, isMenu, waveTime, renderDt = 1 / 60) {
+      const clampedRenderDt = Math.min(0.05, Math.max(0.001, renderDt));
+      const simDt = isMenu
+        ? 0
+        : state.simTime < lastSimTime
+          ? 0
+          : Math.min(0.05, state.simTime - lastSimTime);
+      lastSimTime = isMenu ? 0 : state.simTime;
+
+      const camX = camera.position.x;
+      const camZ = camera.position.z;
+
       // Units
       const activeUnitIds = new Set<number>();
       for (const u of state.units) {
@@ -457,9 +331,15 @@ export function createEntityVisuals(
         if (!vis) {
           vis = createUnitVisual(u);
           unitVisuals.set(u.id, vis);
+        } else if (vis.rig.role !== u.role) {
+          // Rebuild articulated rig only when role switches mid-match
+          vis.modelRoot.remove(vis.rig.root);
+          disposeCharacterRig(vis.rig);
+          vis.rig = buildCharacterRig(shared, u.role, u.team, u.isPlayer);
+          vis.modelRoot.add(vis.rig.root);
+          resetCharacterAnimState(vis.anim, u);
         }
 
-        vis.group.visible = u.alive;
         const guardDamaged = u.guard < u.maxGuard - 0.5;
         const showHpBar =
           !isMenu &&
@@ -472,96 +352,30 @@ export function createEntityVisuals(
             u.freezeTimer > 0 ||
             u.chillTimer > 0);
         vis.hpBarGroup.visible = showHpBar;
-        if (!u.alive) continue;
+
+        const distSq = (u.x - camX) ** 2 + (u.z - camZ) ** 2;
+        const isFar = !u.isPlayer && distSq > FAR_ANIM_DIST_SQ;
+
+        const keepVisible = updateCharacterAnimation(
+          vis.rig,
+          vis.anim,
+          u,
+          waveTime,
+          simDt,
+          clampedRenderDt,
+          isMenu,
+          isFar
+        );
+        vis.group.visible = keepVisible;
+        if (!keepVisible) continue;
 
         vis.group.position.set(u.x, u.y, u.z);
         _quat.setFromAxisAngle(_yAxis, u.yaw);
         vis.group.quaternion.copy(_quat);
 
-        vis.helmCrest.visible = u.role === 'knight';
-        vis.swordPivot.visible = u.role === 'knight';
-        vis.shieldMesh.visible = u.role === 'knight';
-        vis.spearPivot.visible = u.role === 'spearman' && u.hasSpear;
-        vis.bowMesh.visible = u.role === 'archer';
-        vis.quiverMesh.visible = u.role === 'archer';
-        vis.staffPivot.visible = u.role === 'mage';
-        vis.barrierMesh.visible = u.role === 'mage' && u.isBlocking;
-        vis.iceCageMesh.visible = u.freezeTimer > 0;
-        vis.stunRing.visible = u.stunTimer > 0 && u.freezeTimer <= 0;
-
-        if (u.freezeTimer > 0) {
-          vis.modelRoot.rotation.x = 0;
-        } else if (u.dashTimer > 0) {
-          vis.modelRoot.rotation.x = -0.28;
-        } else if (u.stunTimer > 0) {
-          vis.modelRoot.rotation.x = 0.14;
-          vis.stunRing.rotation.y = state.simTime * 5.0;
-        } else {
-          vis.modelRoot.rotation.x = 0;
-        }
-
-        const swingProg =
-          u.swingTimer > 0 ? 1 - u.swingTimer / Math.max(0.01, u.swingDuration) : 0;
-
-        if (u.role === 'knight') {
-          if (u.dashTimer > 0) {
-            vis.swordPivot.rotation.set(-1.35, 0, -0.35);
-          } else if (u.swingTimer > 0) {
-            const side = u.attackComboStep === 0 ? 1 : -1;
-            vis.swordPivot.rotation.set(-0.25 - Math.sin(swingProg * Math.PI) * 1.65, side * 0.45, side * 0.25);
-          } else {
-            vis.swordPivot.rotation.set(-0.2, 0, 0);
-          }
-          if (u.isBlocking) {
-            vis.shieldMesh.position.set(-0.08, UNIT_FEET_OFFSET + 0.24, -0.62);
-            vis.shieldMesh.rotation.y = 0;
-          } else {
-            vis.shieldMesh.position.set(-0.5, UNIT_FEET_OFFSET + 0.2, -0.35);
-            vis.shieldMesh.rotation.y = 0.35;
-          }
-        } else if (u.role === 'spearman') {
-          const thrustZ = u.swingTimer > 0 ? -Math.sin(swingProg * Math.PI) * 1.15 : 0;
-          if (u.isBlocking) {
-            vis.spearPivot.position.set(0.06, UNIT_FEET_OFFSET + 0.22, -0.35);
-            vis.spearPivot.rotation.set(0.25, 0.85, 0);
-          } else {
-            vis.spearPivot.position.set(0.46, UNIT_FEET_OFFSET + 0.18, 0.35 + thrustZ);
-            vis.spearPivot.rotation.set(0, 0, 0);
-          }
-        } else if (u.role === 'archer') {
-          vis.bowMat.emissiveIntensity = u.specialActiveTimer > 0 ? 0.65 : 0;
-          if (u.isBlocking) {
-            vis.bowMesh.position.set(-0.06, UNIT_FEET_OFFSET + 0.28, -0.58);
-            vis.bowMesh.rotation.set(0, 0, -Math.PI / 4);
-          } else {
-            vis.bowMesh.position.set(-0.34, UNIT_FEET_OFFSET + 0.25, -0.45);
-            vis.bowMesh.rotation.set(0, Math.PI / 2, -Math.PI / 2);
-          }
-        } else if (u.role === 'mage') {
-          vis.staffPivot.rotation.x = u.swingTimer > 0 ? -Math.sin(swingProg * Math.PI) * 0.7 : 0;
-        }
-
-        if (u.hitFlashTimer > 0) {
-          vis.bodyMat.emissive.set('#ff4444');
-          vis.bodyMat.emissiveIntensity = 0.78;
-        } else if (u.blockFlashTimer > 0) {
-          vis.bodyMat.emissive.set('#93c5fd');
-          vis.bodyMat.emissiveIntensity = 0.65;
-        } else if (u.dashTimer > 0) {
-          vis.bodyMat.emissive.set('#fbbf24');
-          vis.bodyMat.emissiveIntensity = 0.35;
-        } else if (u.freezeTimer > 0) {
-          vis.bodyMat.emissive.set('#7dd3fc');
-          vis.bodyMat.emissiveIntensity = 0.55;
-        } else if (u.chillTimer > 0) {
-          vis.bodyMat.emissive.set('#38bdf8');
-          vis.bodyMat.emissiveIntensity = 0.22;
-        } else {
-          vis.bodyMat.emissiveIntensity = 0;
-        }
-
         if (showHpBar) {
-          vis.hpBarGroup.position.set(u.x, u.y + UNIT_HALF_HEIGHT + 0.92, u.z);
+          const barY = u.role === 'mage' ? UNIT_HALF_HEIGHT + 1.24 : UNIT_HALF_HEIGHT + 1.08;
+          vis.hpBarGroup.position.set(u.x, u.y + barY, u.z);
           vis.hpBarGroup.quaternion.copy(camera.quaternion);
           vis.hpBarFill.scale.x = Math.max(0.001, u.hp / u.maxHp);
           const showGuard = u.isBlocking || guardDamaged;
@@ -576,12 +390,12 @@ export function createEntityVisuals(
       for (const [id, vis] of unitVisuals) {
         if (!activeUnitIds.has(id)) {
           scene.remove(vis.group, vis.hpBarGroup);
-          vis.bodyMat.dispose();
-          vis.bowMat.dispose();
+          disposeCharacterRig(vis.rig);
           unitVisuals.delete(id);
         }
       }
 
+      // Flags
       for (const flag of state.flags) {
         const fv = flagVisuals[flag.team];
         fv.clothPivot.rotation.y = Math.sin(waveTime * 5.2 + (flag.team === 'blue' ? 0 : 1.7)) * 0.25;
@@ -619,7 +433,7 @@ export function createEntityVisuals(
           } else if (proj.kind === 'frost_orb') {
             obj = buildFrostOrbMesh();
           } else {
-            obj = buildSpearProjectileMesh();
+            obj = buildSpearProjectileMesh(proj.team);
           }
           scene.add(obj);
           projectileMeshes.set(proj.id, obj);
@@ -648,7 +462,7 @@ export function createEntityVisuals(
         let grp = droppedSpearMeshes.get(sp.id);
         if (!grp) {
           grp = new THREE.Group();
-          const model = buildSpearProjectileMesh();
+          const model = buildSpearProjectileMesh(sp.team);
           model.name = 'spear';
           const ring = new THREE.Mesh(
             spearRingGeo,
@@ -757,6 +571,31 @@ export function createEntityVisuals(
           effectVisuals.delete(id);
         }
       }
+    },
+
+    dispose() {
+      for (const vis of unitVisuals.values()) {
+        scene.remove(vis.group, vis.hpBarGroup);
+        disposeCharacterRig(vis.rig);
+      }
+      unitVisuals.clear();
+      for (const obj of projectileMeshes.values()) scene.remove(obj);
+      projectileMeshes.clear();
+      for (const grp of droppedSpearMeshes.values()) scene.remove(grp);
+      droppedSpearMeshes.clear();
+      for (const grp of stuckArrowMeshes.values()) scene.remove(grp);
+      stuckArrowMeshes.clear();
+      for (const vis of effectVisuals.values()) {
+        scene.remove(vis.group);
+        vis.ringMat?.dispose();
+        vis.domeMat.dispose();
+      }
+      effectVisuals.clear();
+      for (const fv of Object.values(flagVisuals)) {
+        scene.remove(fv.group, fv.beacon);
+        fv.beaconMat.dispose();
+      }
+      disposeSharedCharacterAssets(shared);
     },
   };
 }

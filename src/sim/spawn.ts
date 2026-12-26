@@ -21,19 +21,26 @@ const TEAM_SPAWN_ROW_STEP_Z = 2.3;
 
 function buildSpawnList(config: MatchConfig, map: MapData): UnitSpawnDef[] {
   const spawns: UnitSpawnDef[] = [];
+  const playerRole: Role = config.playerRole ?? 'knight';
+  const totalBlue = Math.max(1, config.blueCount);
+  const blueFirstRowCols = Math.min(TEAM_SPAWN_MAX_PER_ROW, totalBlue);
+  const playerIndex = Math.floor(blueFirstRowCols / 2);
 
   if (map.id === 'courtyard') {
     // Blue w zamku +Z (twarzą na -Z, prosto w dolinę i na zamek Red)
-    spawns.push({ team: 'blue', role: 'knight', x: 0, z: 43.0, isPlayer: true });
     const blueBotRoles: Role[] = ['spearman', 'archer', 'mage', 'knight'];
-    const blueBots = Math.max(0, config.blueCount - 1);
-    for (let i = 0; i < blueBots; i++) {
+    let botIdx = 0;
+    for (let i = 0; i < totalBlue; i++) {
       const row = Math.floor(i / TEAM_SPAWN_MAX_PER_ROW);
       const col = i % TEAM_SPAWN_MAX_PER_ROW;
-      const colsInRow = Math.min(TEAM_SPAWN_MAX_PER_ROW, blueBots - row * TEAM_SPAWN_MAX_PER_ROW);
+      const colsInRow = Math.min(TEAM_SPAWN_MAX_PER_ROW, totalBlue - row * TEAM_SPAWN_MAX_PER_ROW);
       const x = (col - (colsInRow - 1) / 2) * TEAM_SPAWN_SPACING_X;
       const z = Math.min(61.5, 55.5 + row * TEAM_SPAWN_ROW_STEP_Z);
-      spawns.push({ team: 'blue', role: blueBotRoles[i % blueBotRoles.length], x, z });
+      if (i === playerIndex) {
+        spawns.push({ team: 'blue', role: playerRole, x, z, isPlayer: true });
+      } else {
+        spawns.push({ team: 'blue', role: blueBotRoles[botIdx++ % blueBotRoles.length], x, z });
+      }
     }
 
     // Red w zamku -Z (twarzą na +Z)
@@ -69,28 +76,21 @@ function buildSpawnList(config: MatchConfig, map: MapData): UnitSpawnDef[] {
   const bRightX = -bFwdZ;
   const bRightZ = bFwdX;
 
-  spawns.push({
-    team: 'blue',
-    role: 'knight',
-    x: bBase.x + bFwdX * 3.8,
-    z: bBase.z + bFwdZ * 3.8,
-    isPlayer: true,
-  });
-
   const blueBotRoles: Role[] = ['spearman', 'archer', 'mage', 'knight'];
-  const blueBots = Math.max(0, config.blueCount - 1);
-  for (let i = 0; i < blueBots; i++) {
+  let botIdx = 0;
+  for (let i = 0; i < totalBlue; i++) {
     const row = Math.floor(i / TEAM_SPAWN_MAX_PER_ROW);
     const col = i % TEAM_SPAWN_MAX_PER_ROW;
-    const colsInRow = Math.min(TEAM_SPAWN_MAX_PER_ROW, blueBots - row * TEAM_SPAWN_MAX_PER_ROW);
+    const colsInRow = Math.min(TEAM_SPAWN_MAX_PER_ROW, totalBlue - row * TEAM_SPAWN_MAX_PER_ROW);
     const lat = (col - (colsInRow - 1) / 2) * TEAM_SPAWN_SPACING_X;
     const back = 2.6 + row * TEAM_SPAWN_ROW_STEP_Z;
-    spawns.push({
-      team: 'blue',
-      role: blueBotRoles[i % blueBotRoles.length],
-      x: bBase.x + bRightX * lat - bFwdX * back,
-      z: bBase.z + bRightZ * lat - bFwdZ * back,
-    });
+    const x = bBase.x + bRightX * lat - bFwdX * back;
+    const z = bBase.z + bRightZ * lat - bFwdZ * back;
+    if (i === playerIndex) {
+      spawns.push({ team: 'blue', role: playerRole, x, z, isPlayer: true });
+    } else {
+      spawns.push({ team: 'blue', role: blueBotRoles[botIdx++ % blueBotRoles.length], x, z });
+    }
   }
 
   const redBots = Math.max(1, config.redCount);
@@ -151,6 +151,7 @@ function createUnit(state: SimState, def: UnitSpawnDef): Unit {
     name: def.isPlayer ? 'You' : 'Bot',
     team: def.team,
     role: def.role,
+    pendingRole: null,
     isPlayer: Boolean(def.isPlayer),
     alive: true,
     hp: stats.maxHp,
@@ -301,6 +302,7 @@ export async function createSimulation(
     hitStopTimer: 0,
     killNotice: null,
     simTime: 0,
+    manualPlayerRespawn: false,
   };
 
   buildMapColliders(state, map);
@@ -358,6 +360,74 @@ export function applyMatchConfig(state: SimState, config: MatchConfig) {
 
 export function resetSimulation(state: SimState) {
   applyMatchConfig(state, state.config);
+}
+
+export function respawnUnit(state: SimState, u: Unit): boolean {
+  if (state.matchPhase !== 'playing' || u.alive) return false;
+  if (u.pendingRole && u.pendingRole !== u.role) {
+    u.role = u.pendingRole;
+    u.attackComboStep = 0;
+    removeOwnerSpears(state, u.id);
+  }
+  u.pendingRole = null;
+
+  const stats = ROLE_STATS[u.role];
+  const spawnY = state.map.getHeight(u.spawnX, u.spawnZ) + UNIT_FEET_OFFSET + 0.04;
+  u.alive = true;
+  u.hp = stats.maxHp;
+  u.maxHp = stats.maxHp;
+  u.guard = GUARD_MAX;
+  u.guardRegenDelayTimer = 0;
+  u.isBlocking = false;
+  u.stunTimer = 0;
+  u.freezeTimer = 0;
+  u.chillTimer = 0;
+  u.specialCooldown = 0;
+  u.specialMaxCooldown = stats.specialCooldown;
+  u.specialActiveTimer = 0;
+  u.attackSlowTimer = 0;
+  u.hasSpear = true;
+  u.kbTimer = 0;
+  u.dashTimer = 0;
+  u.dashHitIds.clear();
+  u.attackTimer = 0.4;
+  u.swingTimer = 0;
+  u.hitFlashTimer = 0;
+  u.blockFlashTimer = 0;
+  u.regenDelayTimer = 0;
+  u.respawnTimer = 0;
+  u.animState = 'idle';
+  u.speedNorm = 0;
+  u.wasGrounded = true;
+  u.recentDamagers.clear();
+  u.focusTargetId = null;
+  u.focusTimer = 0;
+  u.followPlayer = false;
+  u.escortTimer = 0;
+  u.escortOrbitDir = Math.random() < 0.5 ? 1 : -1;
+  u.escortFlipTimer = 2 + Math.random() * 4;
+  u.escortFlipCooldown = 0;
+  u.x = u.spawnX;
+  u.y = spawnY;
+  u.z = u.spawnZ;
+  u.yaw = u.team === 'blue' ? 0 : Math.PI;
+  u.body.setEnabled(true);
+  u.collider.setEnabled(true);
+  u.body.setTranslation({ x: u.spawnX, y: spawnY, z: u.spawnZ }, true);
+  u.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  return true;
+}
+
+export function setUnitRespawnRole(state: SimState, unit: Unit, newRole: Role): boolean {
+  if (state.matchPhase !== 'playing' || unit.alive) return false;
+  unit.pendingRole = newRole;
+  return true;
+}
+
+export function triggerPlayerRespawn(state: SimState): boolean {
+  const p = state.player;
+  if (!p || p.alive || p.respawnTimer > 0) return false;
+  return respawnUnit(state, p);
 }
 
 export function switchUnitRole(state: SimState, unit: Unit, newRole: Role) {

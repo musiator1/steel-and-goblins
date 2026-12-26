@@ -1,10 +1,36 @@
 import './style.css';
+import { isAdInProgress, setAdHooks, showRewardedAd } from './ads';
 import { DEFAULT_MATCH_CONFIG, FIXED_STEP, MAX_FRAME_TIME } from './config';
+import { computeMatchReward, type MatchRewardBreakdown } from './economy';
 import { createHud } from './hud';
 import { createInput } from './input';
 import { createMenu } from './menu';
+import {
+  isPortraitOrientation,
+  isTouchDevice,
+  onTouchModeChange,
+  requestFullscreenAndLandscape,
+} from './mobile';
+import { createModals } from './modals';
 import { generateMapData } from './maps/dataRegistry';
+import { createOnboardingController } from './onboarding';
+import { createPerfOverlay } from './perfOverlay';
+import {
+  getPortalConfig,
+  notifyGameplayStart,
+  notifyGameplayStop,
+  notifyHappyTime,
+  notifyLoadingFinished,
+  notifyLoadingStart,
+} from './portalAdapter';
 import { createRenderer } from './render';
+import {
+  addGold,
+  getSaveData,
+  isMapUnlocked,
+  isRoleUnlocked,
+  recordMatchStats,
+} from './saveService';
 import {
   applyMatchConfig,
   computeCameraDistance,
@@ -12,35 +38,124 @@ import {
   createSimulation,
   resetSimulation,
   setSimulationMap,
+  setUnitRespawnRole,
   stepSimulation,
-  switchUnitRole,
+  triggerPlayerRespawn,
 } from './sim';
-import type { MatchConfig } from './types';
+import type { MapId, MatchConfig, Role } from './types';
 
-function requestPointerLockSafe() {
-  try {
-    const req = document.body.requestPointerLock() as unknown as Promise<void> | undefined;
-    req?.catch?.(() => {});
-  } catch {
-    // Browser may reject pointer lock without active user gesture
-  }
+const MAX_SUBSTEPS = 4;
+const CONTEXT_LOST_RELOAD_DELAY_MS = 3500;
+
+function hideLoadingOverlay() {
+  const overlay = document.getElementById('loading-overlay');
+  if (!overlay) return;
+  overlay.classList.add('is-hidden');
+  const removeOverlay = () => overlay.remove();
+  overlay.addEventListener('transitionend', removeOverlay, { once: true });
+  window.setTimeout(removeOverlay, 450);
 }
 
-function exitPointerLockSafe() {
-  if (document.pointerLockElement === document.body) {
-    document.exitPointerLock?.();
+function showLoadingError(err: unknown) {
+  console.error('Failed to initialize game:', err);
+  const overlay = document.getElementById('loading-overlay');
+  const statusEl = document.getElementById('loading-status');
+  const retryBtn = document.getElementById('loading-retry-btn');
+  if (overlay) {
+    overlay.classList.remove('is-hidden');
+    overlay.classList.add('is-error');
   }
+  if (statusEl) {
+    statusEl.textContent =
+      'Could not load 3D engine or physics. Please check WebGL support and reload.';
+  }
+  retryBtn?.addEventListener('click', () => window.location.reload(), { once: true });
+}
+
+function renderVersionBadge() {
+  const portalConfig = getPortalConfig();
+  const versionEl = document.getElementById('menu-version');
+  if (!versionEl) return;
+  const label = portalConfig.gameVersion.startsWith('v')
+    ? portalConfig.gameVersion
+    : `v${portalConfig.gameVersion}`;
+  versionEl.textContent = portalConfig.playtestUnlockAll ? `${label} · PLAYTEST` : label;
+  versionEl.classList.toggle('is-playtest', portalConfig.playtestUnlockAll);
 }
 
 async function start() {
-  const map = generateMapData(DEFAULT_MATCH_CONFIG.mapId);
-  const sim = await createSimulation(DEFAULT_MATCH_CONFIG, map);
-  const render = createRenderer(map);
+  notifyLoadingStart();
+  renderVersionBadge();
+
+  let sim: Awaited<ReturnType<typeof createSimulation>>;
+  let render: ReturnType<typeof createRenderer>;
+  let handleContextLost: () => void = () => {};
+  let handleContextRestored: () => void = () => {};
+
+  const initialSave = getSaveData();
+  const initialConfig: MatchConfig = {
+    ...DEFAULT_MATCH_CONFIG,
+    mapId: isMapUnlocked(initialSave.lastMapId) ? initialSave.lastMapId : 'courtyard',
+    playerRole: isRoleUnlocked(initialSave.lastRole) ? initialSave.lastRole : 'knight',
+  };
+
+  try {
+    const statusEl = document.getElementById('loading-status');
+    const map = generateMapData(initialConfig.mapId);
+    if (statusEl) statusEl.textContent = 'Loading physics...';
+    sim = await createSimulation(initialConfig, map);
+    sim.manualPlayerRespawn = true;
+    if (statusEl) statusEl.textContent = 'Preparing arena...';
+    render = createRenderer(map, {
+      onContextLost: () => handleContextLost(),
+      onContextRestored: () => handleContextRestored(),
+    });
+  } catch (err) {
+    showLoadingError(err);
+    return;
+  }
+
+  const onboarding = createOnboardingController();
+  const perfOverlay = createPerfOverlay();
+
+  const webglLostOverlay = document.getElementById('webgl-lost-overlay');
+  const webglLostStatus = document.getElementById('webgl-lost-status');
+  const webglLostReloadBtn = document.getElementById('webgl-lost-reload-btn');
+  webglLostReloadBtn?.addEventListener('click', () => window.location.reload());
 
   let appPhase: 'menu' | 'playing' = 'menu';
   let isPaused = false;
   let wasEnded = false;
+  let wasPointerLocked = false;
+  let wasPlayerAlive = true;
+  let movedOrActedThisMatch = false;
+  let contextLost = false;
+  let contextLostReloadTimer: number | null = null;
+  let matchRunId = 0;
+  let activeReward: MatchRewardBreakdown | null = null;
+  let rewardDoubled = false;
+  let rewardAdBusy = false;
   let menuTime = 0;
+  let accumulator = 0;
+  let lastTime = performance.now();
+
+  function requestPointerLockSafe() {
+    if (isTouchDevice() || contextLost) return;
+    try {
+      const req = document.body.requestPointerLock() as unknown as Promise<void> | undefined;
+      req?.catch?.(() => {});
+    } catch {
+      // Browser may reject pointer lock without active user gesture
+    }
+  }
+
+  function exitPointerLockSafe() {
+    wasPointerLocked = false;
+    if (isTouchDevice()) return;
+    if (document.pointerLockElement === document.body) {
+      document.exitPointerLock?.();
+    }
+  }
 
   function syncMapForConfig(config: MatchConfig) {
     if (config.mapId !== sim.map.id) {
@@ -52,6 +167,31 @@ async function start() {
     }
   }
 
+  const modals = createModals({
+    onUnlocked: (kind, id) => {
+      if (kind === 'role') {
+        menu.selectUnlockedRole(id as Role);
+      } else {
+        menu.selectUnlockedMap(id as MapId);
+      }
+    },
+    onSaveReset: () => {
+      onboarding.reset();
+      if (appPhase === 'menu') {
+        syncMapForConfig(menu.getConfig());
+      }
+    },
+  });
+
+  function openSettingsSafe() {
+    if (isAdInProgress()) return;
+    if (appPhase === 'playing' && sim.matchPhase === 'playing') {
+      pauseGameplay();
+    }
+    exitPointerLockSafe();
+    modals.openSettings();
+  }
+
   const menu = createMenu({
     onConfigChange: (config) => {
       syncMapForConfig(config);
@@ -59,63 +199,342 @@ async function start() {
     onPlay: (config) => {
       startMatch(config);
     },
+    onOpenSettings: openSettingsSafe,
+    onOpenCredits: () => {
+      if (isAdInProgress()) return;
+      exitPointerLockSafe();
+      modals.openCredits();
+    },
+    onRequestUnlock: (req) => {
+      if (isAdInProgress()) return;
+      exitPointerLockSafe();
+      modals.openUnlock(req);
+    },
+    isModalOpen: () => modals.isOpen(),
+  });
+
+  const isRespawningNow = () =>
+    appPhase === 'playing' &&
+    !isPaused &&
+    !modals.isOpen() &&
+    !isAdInProgress() &&
+    !contextLost &&
+    sim.matchPhase === 'playing' &&
+    !sim.player.alive;
+
+  const canPlayNow = () =>
+    appPhase === 'playing' &&
+    !isPaused &&
+    !modals.isOpen() &&
+    !isAdInProgress() &&
+    !contextLost &&
+    sim.matchPhase === 'playing' &&
+    sim.player.alive;
+
+  const input = createInput({
+    isMenu: () => appPhase === 'menu',
+    canPlay: canPlayNow,
+    isRespawning: isRespawningNow,
+    canRespawnNow: () => isRespawningNow() && sim.player.respawnTimer <= 0,
+    isModalOpen: () => modals.isOpen(),
+    isEnded: () => appPhase === 'playing' && sim.matchPhase === 'ended',
+    onTogglePause: () => {
+      if (isAdInProgress() || modals.isOpen()) return;
+      if (isPaused) {
+        resumeGameplay();
+      } else {
+        pauseGameplay();
+      }
+    },
+    onSelectRespawnRole: (role) => {
+      if (!isRoleUnlocked(role)) return;
+      setUnitRespawnRole(sim, sim.player, role);
+    },
+    onRespawn: () => {
+      if (!isRespawningNow()) return;
+      if (triggerPlayerRespawn(sim)) {
+        wasPlayerAlive = true;
+        input.clearActiveInputs();
+        requestPointerLockSafe();
+      }
+    },
+    onRestart: () => restartMatch(),
+  });
+
+  function pauseGameplay() {
+    if (appPhase !== 'playing' || sim.matchPhase !== 'playing' || isPaused) return;
+    isPaused = true;
+    accumulator = 0;
+    input.clearActiveInputs();
+    exitPointerLockSafe();
+    notifyGameplayStop();
+  }
+
+  function resumeGameplay() {
+    if (isAdInProgress() || modals.isOpen() || contextLost) return;
+    if (isTouchDevice() && isPortraitOrientation()) return;
+    render.unlockAudio();
+    isPaused = false;
+    accumulator = 0;
+    lastTime = performance.now();
+    input.clearActiveInputs();
+    if (isTouchDevice()) {
+      void requestFullscreenAndLandscape();
+    }
+    if (sim.player.alive) {
+      requestPointerLockSafe();
+    }
+    notifyGameplayStart();
+  }
+
+  setAdHooks({
+    onBeforeAd: () => {
+      pauseGameplay();
+      input.clearActiveInputs();
+      render.setAdMuted(true);
+    },
+    onAfterAd: () => {
+      render.setAdMuted(false);
+      lastTime = performance.now();
+      accumulator = 0;
+    },
   });
 
   const hud = createHud({
     onRestart: () => restartMatch(),
-    onResume: () => {
-      isPaused = false;
-      requestPointerLockSafe();
-    },
+    onResume: () => resumeGameplay(),
     onReturnToMenu: () => returnToMenu(),
-  });
-
-  const input = createInput({
-    isMenu: () => appPhase === 'menu',
-    canPlay: () => appPhase === 'playing' && !isPaused && sim.matchPhase === 'playing',
-    isEnded: () => appPhase === 'playing' && sim.matchPhase === 'ended',
-    onTogglePause: () => {
-      isPaused = !isPaused;
-      if (isPaused) {
-        exitPointerLockSafe();
-      } else {
+    onOpenSettings: openSettingsSafe,
+    onSelectRespawnRole: (role) => {
+      if (!isRoleUnlocked(role)) return;
+      setUnitRespawnRole(sim, sim.player, role);
+    },
+    onRespawn: () => {
+      if (!isRespawningNow()) return;
+      if (triggerPlayerRespawn(sim)) {
+        wasPlayerAlive = true;
+        input.clearActiveInputs();
         requestPointerLockSafe();
       }
     },
-    onSwitchRole: (role) => {
-      switchUnitRole(sim, sim.player, role);
+    onClaimDoubleGold: async () => {
+      if (!activeReward || rewardDoubled || rewardAdBusy || isAdInProgress()) return;
+      const runId = matchRunId;
+      const reward = activeReward;
+      rewardAdBusy = true;
+      render.setAdMuted(true);
+      hud.setMatchReward?.(reward, { doubled: false, adBusy: true });
+
+      try {
+        const result = await showRewardedAd('double_match_reward');
+        if (runId !== matchRunId) return;
+
+        if (result === 'rewarded') {
+          addGold(reward.total);
+          rewardDoubled = true;
+          hud.setMatchReward?.(reward, { doubled: true });
+        } else {
+          const msg =
+            result === 'unavailable'
+              ? 'Ad unavailable right now.'
+              : result === 'skipped'
+                ? 'Watch the full ad to double gold.'
+                : 'Could not play ad. Please try again.';
+          hud.setMatchReward?.(reward, { doubled: false, adError: msg });
+        }
+      } finally {
+        rewardAdBusy = false;
+        render.setAdMuted(false);
+        lastTime = performance.now();
+        accumulator = 0;
+      }
     },
-    onRestart: () => restartMatch(),
   });
 
-  function startMatch(config: MatchConfig) {
-    syncMapForConfig(config);
-    input.resetView();
-    hud.reset();
-    menu.hide();
+  handleContextLost = () => {
+    contextLost = true;
+    pauseGameplay();
+    render.setBackgroundMuted(true);
+
+    if (webglLostOverlay) {
+      webglLostOverlay.style.display = 'flex';
+    }
+    if (webglLostStatus) {
+      webglLostStatus.textContent = 'Graphics context lost — restoring...';
+    }
+    if (webglLostReloadBtn) {
+      webglLostReloadBtn.style.display = 'none';
+    }
+    if (contextLostReloadTimer !== null) {
+      window.clearTimeout(contextLostReloadTimer);
+    }
+    contextLostReloadTimer = window.setTimeout(() => {
+      if (contextLost && webglLostReloadBtn) {
+        if (webglLostStatus) {
+          webglLostStatus.textContent = 'Could not restore graphics automatically.';
+        }
+        webglLostReloadBtn.style.display = 'inline-flex';
+      }
+    }, CONTEXT_LOST_RELOAD_DELAY_MS);
+  };
+
+  handleContextRestored = () => {
+    contextLost = false;
+    if (contextLostReloadTimer !== null) {
+      window.clearTimeout(contextLostReloadTimer);
+      contextLostReloadTimer = null;
+    }
+    if (webglLostOverlay) {
+      webglLostOverlay.style.display = 'none';
+    }
+    if (document.visibilityState !== 'hidden') {
+      render.setBackgroundMuted(false);
+    }
+    // Zostawiamy grę w pauzie po odzyskaniu kontekstu
+    lastTime = performance.now();
+    accumulator = 0;
+  };
+
+  function syncOrientationState() {
+    const portraitBlocked = isTouchDevice() && isPortraitOrientation();
+    document.body.classList.toggle('is-portrait-blocked', portraitBlocked);
+    if (portraitBlocked) {
+      pauseGameplay();
+    }
+  }
+
+  window.addEventListener('resize', syncOrientationState);
+  window.addEventListener('orientationchange', syncOrientationState);
+  window.visualViewport?.addEventListener('resize', syncOrientationState);
+
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === document.body) {
+      wasPointerLocked = true;
+      return;
+    }
+    if (!wasPointerLocked) return;
+    wasPointerLocked = false;
+    input.clearActiveInputs();
+    if (
+      !isTouchDevice() &&
+      appPhase === 'playing' &&
+      !isPaused &&
+      sim.matchPhase === 'playing' &&
+      sim.player.alive &&
+      !modals.isOpen() &&
+      !isAdInProgress()
+    ) {
+      pauseGameplay();
+    }
+  });
+
+  document.addEventListener('pointerlockerror', () => {
+    wasPointerLocked = false;
+  });
+
+  window.addEventListener('blur', () => {
+    if (
+      appPhase === 'playing' &&
+      !isPaused &&
+      sim.matchPhase === 'playing' &&
+      !isAdInProgress()
+    ) {
+      pauseGameplay();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      render.setBackgroundMuted(true);
+      pauseGameplay();
+    } else if (!contextLost) {
+      render.setBackgroundMuted(false);
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    render.setBackgroundMuted(true);
+    pauseGameplay();
+  });
+
+  window.addEventListener('pageshow', () => {
+    if (!contextLost && document.visibilityState !== 'hidden') {
+      render.setBackgroundMuted(false);
+    }
+  });
+
+  onTouchModeChange((touch) => {
+    if (touch) {
+      exitPointerLockSafe();
+    }
+    syncOrientationState();
+  });
+
+  syncOrientationState();
+
+  function beginMatchState() {
+    matchRunId++;
+    activeReward = null;
+    rewardDoubled = false;
+    rewardAdBusy = false;
     appPhase = 'playing';
     isPaused = false;
     wasEnded = false;
-    requestPointerLockSafe();
+    wasPlayerAlive = true;
+    movedOrActedThisMatch = false;
+    accumulator = 0;
+    lastTime = performance.now();
+    input.resetView();
+    hud.reset();
+    onboarding.onMatchStart();
+    syncOrientationState();
+    if (!isPaused) {
+      requestPointerLockSafe();
+      notifyGameplayStart();
+    }
+  }
+
+  function startMatch(config: MatchConfig) {
+    if (isAdInProgress()) return;
+    modals.closeAll();
+    render.unlockAudio();
+    if (isTouchDevice()) {
+      void requestFullscreenAndLandscape();
+    }
+    syncMapForConfig(config);
+    menu.hide();
+    beginMatchState();
   }
 
   function restartMatch() {
+    if (isAdInProgress()) return;
+    modals.closeAll();
+    render.unlockAudio();
+    if (isTouchDevice()) {
+      void requestFullscreenAndLandscape();
+    }
     resetSimulation(sim);
-    input.resetView();
-    hud.reset();
-    appPhase = 'playing';
-    isPaused = false;
-    wasEnded = false;
-    requestPointerLockSafe();
+    beginMatchState();
   }
 
   function returnToMenu() {
+    if (isAdInProgress()) return;
+    matchRunId++;
+    activeReward = null;
+    rewardDoubled = false;
+    rewardAdBusy = false;
+    modals.closeAll();
     exitPointerLockSafe();
     appPhase = 'menu';
     isPaused = false;
     wasEnded = false;
+    wasPlayerAlive = true;
+    movedOrActedThisMatch = false;
+    accumulator = 0;
     input.resetView();
     hud.reset();
+    onboarding.onReturnToMenu();
+    notifyGameplayStop();
     syncMapForConfig(menu.getConfig());
     menu.show();
   }
@@ -127,65 +546,155 @@ async function start() {
   ) => computeCameraDistance(sim, target, dir, maxDist);
 
   render.sync(sim, input.yaw, input.pitch, getCamDist, true, 0);
+  render.draw();
   hud.update(sim, true, isPaused, false, [], 0);
-
-  let accumulator = 0;
-  let lastTime = performance.now();
+  notifyLoadingFinished();
+  hideLoadingOverlay();
 
   function gameLoop(now: number) {
-    const frameTime = Math.min((now - lastTime) / 1000, MAX_FRAME_TIME);
+    const rawFrameMs = now - lastTime;
+    const frameTime = Math.min(rawFrameMs / 1000, MAX_FRAME_TIME);
     lastTime = now;
+
+    let simMs = 0;
+    let renderMs = 0;
 
     if (appPhase === 'menu') {
       menuTime += frameTime;
-    } else if (!isPaused && sim.matchPhase === 'playing') {
+    } else if (!isPaused && !isAdInProgress() && !contextLost && sim.matchPhase === 'playing') {
+      const simStart = performance.now();
       accumulator += frameTime;
-      while (accumulator >= FIXED_STEP) {
+      let steps = 0;
+
+      while (accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS) {
         input.updateCameraKeys(FIXED_STEP);
         const aim = computePlayerAimDir(sim, render.getCameraPose());
+
+        const moveX = input.moveX();
+        const moveZ = input.moveZ();
+        const attacking = input.isAttacking();
+        const special = input.isSpecialPressed();
+        if (
+          sim.player.alive &&
+          (Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1 || attacking || special)
+        ) {
+          movedOrActedThisMatch = true;
+        }
 
         stepSimulation(
           sim,
           {
-            moveX: input.moveX(),
-            moveZ: input.moveZ(),
+            moveX,
+            moveZ,
             jump: input.jump(),
             aimYaw: input.yaw,
             aimDirX: aim.x,
             aimDirY: aim.y,
             aimDirZ: aim.z,
-            attack: input.isAttacking(),
+            attack: attacking,
             block: input.isBlocking(),
-            special: input.isSpecialPressed(),
+            special,
           },
           FIXED_STEP
         );
 
         input.consumeActionBuffers();
         accumulator -= FIXED_STEP;
+        steps++;
+      }
+
+      if (steps === MAX_SUBSTEPS && accumulator >= FIXED_STEP) {
+        accumulator = 0;
+      }
+      simMs = performance.now() - simStart;
+    }
+
+    if (appPhase === 'playing' && sim.matchPhase === 'playing') {
+      if (wasPlayerAlive && !sim.player.alive) {
+        wasPlayerAlive = false;
+        input.clearActiveInputs();
+        exitPointerLockSafe();
+        onboarding.onPlayerDeath();
+      } else if (!wasPlayerAlive && sim.player.alive) {
+        wasPlayerAlive = true;
       }
     }
 
+    const onboardingActive =
+      appPhase === 'playing' &&
+      !isPaused &&
+      !modals.isOpen() &&
+      !isAdInProgress() &&
+      !contextLost &&
+      !(isTouchDevice() && isPortraitOrientation()) &&
+      sim.matchPhase === 'playing';
+    onboarding.update(frameTime, {
+      active: onboardingActive,
+      movedOrActed: movedOrActedThisMatch,
+    });
+
     if (appPhase === 'playing' && sim.matchPhase === 'ended' && !wasEnded) {
       wasEnded = true;
+      accumulator = 0;
+      input.clearActiveInputs();
       exitPointerLockSafe();
+      notifyGameplayStop();
+
+      const reward = computeMatchReward(sim);
+      activeReward = reward;
+      rewardDoubled = false;
+      addGold(reward.total);
+      recordMatchStats({
+        won: reward.won,
+        kills: sim.player.kills,
+        flags: sim.player.flags,
+      });
+      hud.setMatchReward?.(reward, { doubled: false });
+
+      if (sim.winner === 'blue') {
+        notifyHappyTime();
+      }
     }
 
     const inMenu = appPhase === 'menu';
-    render.sync(sim, input.yaw, input.pitch, getCamDist, inMenu, menuTime);
-    render.draw();
+    const renderStart = performance.now();
+    if (!contextLost) {
+      render.sync(sim, input.yaw, input.pitch, getCamDist, inMenu, menuTime);
+      render.draw();
+    }
+    renderMs = performance.now() - renderStart;
+
     hud.update(
       sim,
       inMenu,
       isPaused,
       input.isScoreboardOpen(),
-      inMenu ? [] : render.getScreenMarkers(sim),
+      inMenu || contextLost ? [] : render.getScreenMarkers(sim),
       now
     );
+
+    if (perfOverlay.enabled) {
+      const info = render.getRenderInfo();
+      let aliveUnits = 0;
+      for (const u of sim.units) {
+        if (u.alive) aliveUnits++;
+      }
+      perfOverlay.record({
+        frameMs: rawFrameMs,
+        simMs,
+        renderMs,
+        drawCalls: info.calls,
+        triangles: info.triangles,
+        aliveUnits,
+        totalUnits: sim.units.length,
+        projectiles: sim.projectiles.length,
+      });
+    }
+
     requestAnimationFrame(gameLoop);
   }
 
   requestAnimationFrame(gameLoop);
 }
 
-start();
+void start();

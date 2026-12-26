@@ -25,6 +25,7 @@ export interface MatchConfig {
   mapId: MapId;
   blueCount: number; // total Blue units (includes player)
   redCount: number;  // total Red units
+  playerRole?: Role; // opcjonalne do czasu aktualizacji menu.ts; domyślnie 'knight'
 }
 
 export interface ModeOption {
@@ -89,6 +90,7 @@ export interface Unit {
   name: string;
   team: Team;
   role: Role;
+  pendingRole: Role | null;
   isPlayer: boolean;
   alive: boolean;
   hp: number;
@@ -256,6 +258,7 @@ export interface SimState {
   simTime: number;
   feedbackEvents: FeedbackEvent[];
   hitStopTimer: number;
+  manualPlayerRespawn: boolean;
 }
 
 export interface CameraPose {

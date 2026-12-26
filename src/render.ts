@@ -7,11 +7,17 @@ import {
   CTF_SCORE_RADIUS,
   DASH_FOV,
 } from './config';
+import {
+  getSafeAreaInsets,
+  isTouchDevice,
+  onTouchModeChange,
+} from './mobile';
 import type { MapData } from './maps/types';
 import { buildMapVisual } from './maps/visualRegistry';
 import { createEntityVisuals } from './render/entities';
 import { createFxOverlay } from './render/overlay';
 import { createParticleSystem } from './render/particles';
+import { getSaveData, subscribeSave, type GraphicsQuality } from './saveService';
 import type {
   CameraPose,
   FeedbackEvent,
@@ -22,9 +28,19 @@ import type {
   Vec3,
 } from './types';
 
+export interface RendererOptions {
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
+}
+
 export interface GameRenderer {
   getCameraPose: () => CameraPose;
   setMap: (map: MapData) => void;
+  unlockAudio: () => void;
+  setAdMuted: (muted: boolean) => void;
+  setBackgroundMuted: (muted: boolean) => void;
+  isContextLost: () => boolean;
+  getRenderInfo: () => { calls: number; triangles: number };
   sync: (
     state: SimState,
     yaw: number,
@@ -37,33 +53,73 @@ export interface GameRenderer {
   draw: () => void;
 }
 
-export function createRenderer(map: MapData): GameRenderer {
+interface QualityPreset {
+  dprCap: number;
+  shadowEnabled: boolean;
+  shadowMapSize: number;
+}
+
+function resolveQualityPreset(q: GraphicsQuality, touch: boolean): QualityPreset {
+  if (q === 'low') {
+    return {
+      dprCap: touch ? 1.0 : 1.15,
+      shadowEnabled: false,
+      shadowMapSize: 512,
+    };
+  }
+  if (q === 'medium') {
+    return {
+      dprCap: touch ? 1.25 : 1.5,
+      shadowEnabled: true,
+      shadowMapSize: touch ? 512 : 1024,
+    };
+  }
+  return {
+    dprCap: touch ? 1.5 : 2.0,
+    shadowEnabled: true,
+    shadowMapSize: touch ? 1024 : 2048,
+  };
+}
+
+function getViewportSize(): { w: number; h: number } {
+  const vv = window.visualViewport;
+  return {
+    w: Math.max(1, Math.round(vv?.width ?? window.innerWidth)),
+    h: Math.max(1, Math.round(vv?.height ?? window.innerHeight)),
+  };
+}
+
+export function createRenderer(map: MapData, options: RendererOptions = {}): GameRenderer {
   const audio = createAudioSystem();
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#9ec4e6');
   scene.fog = new THREE.Fog('#b7d2e8', 68, 205);
 
   let activeMap = map;
+  let currentQualitySetting: GraphicsQuality = getSaveData().settings.graphicsQuality;
+  let quality = resolveQualityPreset(currentQualitySetting, isTouchDevice());
+  let { w: viewW, h: viewH } = getViewportSize();
+  let lastDpr = Math.min(window.devicePixelRatio || 1, quality.dprCap);
+  let contextLost = false;
 
-  const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 260);
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  document.body.appendChild(renderer.domElement);
+  document.documentElement.classList.toggle('gfx-low', currentQualitySetting === 'low');
 
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+  const camera = new THREE.PerspectiveCamera(BASE_FOV, viewW / viewH, 0.1, 260);
+  const renderer = new THREE.WebGLRenderer({
+    antialias: !isTouchDevice() && currentQualitySetting !== 'low',
+    powerPreference: 'high-performance',
   });
+  renderer.setPixelRatio(lastDpr);
+  renderer.setSize(viewW, viewH);
+  renderer.shadowMap.enabled = quality.shadowEnabled;
+  document.body.appendChild(renderer.domElement);
 
   const hemiLight = new THREE.HemisphereLight('#e9f4ff', '#4b6136', 0.88);
   scene.add(hemiLight);
   const sun = new THREE.DirectionalLight('#fff2d1', 1.45);
   sun.position.set(42, 68, 28);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.castShadow = quality.shadowEnabled;
+  sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 220;
   const shadowBound = 84;
@@ -74,6 +130,87 @@ export function createRenderer(map: MapData): GameRenderer {
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.04;
   scene.add(sun);
+
+  function applyViewportSize(force = false) {
+    const next = getViewportSize();
+    const nextDpr = Math.min(window.devicePixelRatio || 1, quality.dprCap);
+    const sizeChanged = next.w !== viewW || next.h !== viewH;
+    const dprChanged = Math.abs(nextDpr - lastDpr) > 0.001;
+
+    if (!force && !sizeChanged && !dprChanged) return;
+
+    viewW = next.w;
+    viewH = next.h;
+    lastDpr = nextDpr;
+    camera.aspect = viewW / viewH;
+    camera.updateProjectionMatrix();
+
+    if (!contextLost) {
+      renderer.setPixelRatio(lastDpr);
+      renderer.setSize(viewW, viewH);
+    }
+  }
+
+  function applyGraphicsQuality(q: GraphicsQuality, touch: boolean) {
+    currentQualitySetting = q;
+    quality = resolveQualityPreset(q, touch);
+    document.documentElement.classList.toggle('gfx-low', q === 'low');
+
+    renderer.shadowMap.enabled = quality.shadowEnabled;
+    sun.castShadow = quality.shadowEnabled;
+
+    if (sun.shadow.mapSize.x !== quality.shadowMapSize) {
+      sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
+      if (!contextLost && sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+    }
+    if (!contextLost) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    applyViewportSize(true);
+  }
+
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    options.onContextLost?.();
+  });
+
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    applyViewportSize(true);
+    if (quality.shadowEnabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+    options.onContextRestored?.();
+  });
+
+  let orientationResizeTimer: number | null = null;
+  window.addEventListener('resize', () => applyViewportSize());
+  window.visualViewport?.addEventListener('resize', () => applyViewportSize());
+  window.addEventListener('orientationchange', () => {
+    applyViewportSize();
+    if (orientationResizeTimer !== null) {
+      window.clearTimeout(orientationResizeTimer);
+    }
+    orientationResizeTimer = window.setTimeout(() => {
+      orientationResizeTimer = null;
+      applyViewportSize();
+    }, 120);
+  });
+
+  onTouchModeChange((touch) => {
+    applyGraphicsQuality(currentQualitySetting, touch);
+  });
+
+  subscribeSave((snapshot) => {
+    if (snapshot.settings.graphicsQuality !== currentQualitySetting) {
+      applyGraphicsQuality(snapshot.settings.graphicsQuality, isTouchDevice());
+    }
+  });
 
   function applyAtmosphere(m: MapData) {
     const a = m.atmosphere;
@@ -99,7 +236,6 @@ export function createRenderer(map: MapData): GameRenderer {
   }
   applyAtmosphere(activeMap);
 
-  // Mapa (teren + zamki + las + polana goblinów)
   let mapVisual = buildMapVisual(activeMap);
   scene.add(mapVisual.group);
 
@@ -143,7 +279,6 @@ export function createRenderer(map: MapData): GameRenderer {
   const particles = createParticleSystem(scene, map, shockRingGeo);
   const entities = createEntityVisuals(scene, map, shockRingGeo, blastSphereGeo);
 
-  // Game feel transient state
   let lastFeedbackId = 0;
   let lastRenderNow = performance.now();
   let shakeTrauma = 0;
@@ -330,10 +465,15 @@ export function createRenderer(map: MapData): GameRenderer {
   }
 
   function projectToScreen(x: number, y: number, z: number): { sx: number; sy: number } {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const marginX = 56;
-    const marginY = 46;
+    const w = viewW;
+    const h = viewH;
+    const touch = isTouchDevice();
+    const safe = getSafeAreaInsets();
+
+    const minX = Math.min(w * 0.5, safe.left + (touch ? 48 : 56));
+    const maxX = Math.max(w * 0.5, w - safe.right - (touch ? 48 : 56));
+    const minY = Math.min(h * 0.5, safe.top + (touch ? 58 : 92));
+    const maxY = Math.max(h * 0.5, h - safe.bottom - (touch ? 64 : 46));
 
     _worldPos.set(x, y, z);
     _camSpace.copy(_worldPos).applyMatrix4(camera.matrixWorldInverse);
@@ -355,8 +495,8 @@ export function createRenderer(map: MapData): GameRenderer {
     const rawY = (-_proj.y * 0.5 + 0.5) * h;
 
     return {
-      sx: Math.max(marginX, Math.min(w - marginX, rawX)),
-      sy: Math.max(marginY + 46, Math.min(h - marginY, rawY)),
+      sx: Math.max(minX, Math.min(maxX, rawX)),
+      sy: Math.max(minY, Math.min(maxY, rawY)),
     };
   }
 
@@ -401,6 +541,29 @@ export function createRenderer(map: MapData): GameRenderer {
       };
     },
 
+    unlockAudio() {
+      audio.unlock();
+    },
+
+    setAdMuted(muted) {
+      audio.setAdMuted(muted);
+    },
+
+    setBackgroundMuted(muted) {
+      audio.setBackgroundMuted(muted);
+    },
+
+    isContextLost() {
+      return contextLost;
+    },
+
+    getRenderInfo() {
+      return {
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+      };
+    },
+
     setMap(nextMap) {
       if (nextMap.id === activeMap.id && nextMap === activeMap) return;
       scene.remove(mapVisual.group);
@@ -421,17 +584,18 @@ export function createRenderer(map: MapData): GameRenderer {
       const renderDt = Math.min(0.05, Math.max(0.001, (now - lastRenderNow) / 1000));
       lastRenderNow = now;
 
-      // Consume simulation feedback events (audio + particles + shake + numbers)
       for (const ev of state.feedbackEvents) {
         if (ev.id <= lastFeedbackId) continue;
         lastFeedbackId = ev.id;
-        if (!isMenu) {
+        if (!isMenu && !contextLost) {
           handleFeedbackEvent(ev, state.player);
         }
       }
 
-      // Dynamic FOV kick on Knight Dash
-      const targetFov = !isMenu && state.player.alive && state.player.dashTimer > 0 ? DASH_FOV : BASE_FOV;
+      if (contextLost) return;
+
+      const targetFov =
+        !isMenu && state.player.alive && state.player.dashTimer > 0 ? DASH_FOV : BASE_FOV;
       const nextFov = camera.fov + (targetFov - camera.fov) * Math.min(1, renderDt * 14);
       if (Math.abs(nextFov - camera.fov) > 0.02) {
         camera.fov = nextFov;
@@ -478,7 +642,7 @@ export function createRenderer(map: MapData): GameRenderer {
 
       const waveTime = isMenu ? menuTime : state.simTime;
       mapVisual.update?.(waveTime);
-      entities.syncAll(state, camera, isMenu, waveTime);
+      entities.syncAll(state, camera, isMenu, waveTime, renderDt);
       particles.update(renderDt);
       overlay.update(renderDt, isMenu, state.player, camera);
     },
@@ -486,11 +650,14 @@ export function createRenderer(map: MapData): GameRenderer {
     getScreenMarkers(state) {
       const blueFlag = state.flags.find((f) => f.team === 'blue')!;
       const redFlag = state.flags.find((f) => f.team === 'red')!;
-      const playerCarryingRed = redFlag.status === 'carried' && redFlag.carrierId === state.player.id;
+      const playerCarryingRed =
+        redFlag.status === 'carried' && redFlag.carrierId === state.player.id;
 
       const baseMarker: FlagMarker = { id: 'base', x: 0, y: 0, label: '', visible: false };
       if (playerCarryingRed && state.matchPhase === 'playing') {
-        const dist = Math.round(Math.hypot(blueFlag.homeX - state.player.x, blueFlag.homeZ - state.player.z));
+        const dist = Math.round(
+          Math.hypot(blueFlag.homeX - state.player.x, blueFlag.homeZ - state.player.z)
+        );
         const homeY = activeMap.getHeight(blueFlag.homeX, blueFlag.homeZ) + 0.3;
         const { sx, sy } = projectToScreen(blueFlag.homeX, homeY + 2.8, blueFlag.homeZ);
         baseMarker.x = sx;
@@ -503,6 +670,7 @@ export function createRenderer(map: MapData): GameRenderer {
     },
 
     draw() {
+      if (contextLost) return;
       renderer.render(scene, camera);
     },
   };

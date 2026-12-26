@@ -92,17 +92,20 @@ export function getForestValleyHeight(x: number, z: number): number {
   const streamCut = band(z - streamCenterZAt(x), 1.4, 3.8) * streamEnvX * 0.72;
   h -= streamCut;
 
-  // Naturalna granica doliny (zbocza zamykające pole gry)
-  const rimX = smoothstep(53, 74, Math.abs(x));
-  const rimZ = smoothstep(69, 90, Math.abs(z));
+  // Łagodne, zalesione wzgórza zamykające dolinę (bez stromych skalnych klifów)
+  const rimX = smoothstep(52.5, 75.0, Math.abs(x));
+  const rimZ = smoothstep(70.5, 92.0, Math.abs(z));
   const rim = Math.max(rimX, rimZ);
-  const rimNoise = 0.8 + 0.25 * Math.sin(x * 0.13 + z * 0.11);
-  h += rim * 11.5 * rimNoise;
+  const rimNoise =
+    0.82 +
+    0.22 * Math.sin(x * 0.13 + z * 0.11) +
+    0.08 * Math.cos(x * 0.23 - z * 0.19);
+  h += rim * 12.2 * rimNoise;
 
   return h;
 }
 
-function buildTerrainBuffers(width = 192, depth = 208, segsX = 64, segsZ = 72): TerrainBuffers {
+function buildTerrainBuffers(width = 192, depth = 208, segsX = 72, segsZ = 80): TerrainBuffers {
   const vx = segsX + 1;
   const vz = segsZ + 1;
   const positions = new Float32Array(vx * vz * 3);
@@ -279,7 +282,7 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
   boxes.push({ cx: 31.8, cy: bridgeDeckY + 0.15, cz: 0, sx: 1.0, sy: 1.35, sz: 9.6, kind: 'ruin', style: 'bridge_rail' });
   boxes.push({ cx: 40.2, cy: bridgeDeckY + 0.15, cz: 0, sx: 1.0, sy: 1.35, sz: 9.6, kind: 'ruin', style: 'bridge_rail' });
 
-  // 4. Strefa wykluczeń dla drzew i głazów
+  // 4. Strefa wykluczeń dla drzew, pniaków, kłód i głazów
   const isBlockedForProp = (x: number, z: number, margin: number): boolean => {
     if (Math.abs(x) <= 27 + margin && Math.abs(z) >= 31 - margin && Math.abs(z) <= 71 + margin) {
       return true;
@@ -306,9 +309,9 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
 
   // Drzewa wewnątrz lasu (wysoko podniesione korony pod kamerę TPP)
   let attempts = 0;
-  while (trees.length < 78 && attempts < 1600) {
+  while (trees.length < 74 && attempts < 1600) {
     attempts++;
-    const x = (rng() * 2 - 1) * 51;
+    const x = (rng() * 2 - 1) * 49.5;
     const z = (rng() * 2 - 1) * 63;
     if (isBlockedForProp(x, z, 1.4)) continue;
     if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5.8)) continue;
@@ -327,57 +330,196 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
     });
   }
 
-  // Drzewa na zboczach dookoła mapy (sylwetka lasu na horyzoncie, bez kolizji)
-  let rimAttempts = 0;
-  const targetTotalTrees = trees.length + 115;
-  while (trees.length < targetTotalTrees && rimAttempts < 1300) {
-    rimAttempts++;
-    const x = (rng() * 2 - 1) * 86;
-    const z = (rng() * 2 - 1) * 94;
-    if (Math.abs(x) < 55 && Math.abs(z) < 71) continue;
-    if (Math.hypot(x, z) < 62) continue;
-    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 6.4)) continue;
+  // Szerokie, omszałe pniaki wewnątrz lasu jako naturalne osłony (canopyRadius = 0)
+  let stumpAttempts = 0;
+  let stumpsAdded = 0;
+  while (stumpsAdded < 8 && stumpAttempts < 600) {
+    stumpAttempts++;
+    const x = (rng() * 2 - 1) * 47.5;
+    const z = (rng() * 2 - 1) * 60;
+    if (isBlockedForProp(x, z, 1.2)) continue;
+    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < (t.canopyRadius <= 0.01 ? 6.5 : 4.4))) continue;
 
-    const scale = 1.05 + rng() * 0.55;
     trees.push({
       x,
       y: getForestValleyHeight(x, z),
       z,
-      trunkRadius: 0.65 * scale,
-      trunkHeight: 5.8 * scale,
-      canopyRadius: 3.55 * scale,
-      canopyHeight: 6.5 * scale,
+      trunkRadius: 0.95 + rng() * 0.32,
+      trunkHeight: 0.95 + rng() * 0.42,
+      canopyRadius: 0,
+      canopyHeight: 0,
       rotY: rng() * Math.PI * 2,
-      collidable: false,
+      collidable: true,
     });
+    stumpsAdded++;
   }
 
-  // Głazy jako osłony w lesie
-  let rockAttempts = 0;
-  while (boulders.length < 22 && rockAttempts < 700) {
-    rockAttempts++;
-    const x = (rng() * 2 - 1) * 48;
-    const z = (rng() * 2 - 1) * 56;
-    if (isBlockedForProp(x, z, 0.8)) continue;
-    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.4)) continue;
-    if (boulders.some((b) => Math.hypot(b.x - x, b.z - z) < 6.0)) continue;
+  // Powalone, omszałe kłody wewnątrz lasu jako niska taktyczna osłona
+  const logCenters: Array<[number, number]> = [];
+  let logAttempts = 0;
+  let logsAdded = 0;
+  while (logsAdded < 8 && logAttempts < 700) {
+    logAttempts++;
+    const x = (rng() * 2 - 1) * 45.5;
+    const z = (rng() * 2 - 1) * 57;
+    const len = 4.6 + rng() * 1.6;
+    const thickness = 1.0 + rng() * 0.28;
+    const rotY = rng() * Math.PI;
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const halfL = len * 0.5;
+    const end1X = x + halfL * cosR;
+    const end1Z = z - halfL * sinR;
+    const end2X = x - halfL * cosR;
+    const end2Z = z + halfL * sinR;
 
-    const sx = 2.0 + rng() * 2.4;
-    const sy = 1.5 + rng() * 1.9;
-    const sz = 2.0 + rng() * 2.4;
+    if (Math.abs(end1X) > 49.5 || Math.abs(end2X) > 49.5 || Math.abs(end1Z) > 65 || Math.abs(end2Z) > 65) {
+      continue;
+    }
+    if (
+      isBlockedForProp(x, z, 1.3) ||
+      isBlockedForProp(end1X, end1Z, 1.1) ||
+      isBlockedForProp(end2X, end2Z, 1.1)
+    ) {
+      continue;
+    }
+    if (trees.some((t) => distToSegment(t.x, t.z, end1X, end1Z, end2X, end2Z) < t.trunkRadius + 1.45)) {
+      continue;
+    }
+    if (logCenters.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 9.0)) continue;
+
+    addBoxOnGround(x, z, len, thickness, thickness * 1.05, 'ruin', 0.28, rotY, 'fallen_log');
+    logCenters.push([x, z]);
+    logsAdded++;
+  }
+
+  // Tylko kilka omszałych głazów jako subtelne urozmaicenie (zamiast 22 kamieni)
+  let rockAttempts = 0;
+  while (boulders.length < 7 && rockAttempts < 450) {
+    rockAttempts++;
+    const x = (rng() * 2 - 1) * 47.5;
+    const z = (rng() * 2 - 1) * 56;
+    if (isBlockedForProp(x, z, 0.9)) continue;
+    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3.8)) continue;
+    if (logCenters.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 4.8)) continue;
+    if (boulders.some((b) => Math.hypot(b.x - x, b.z - z) < 8.5)) continue;
+
+    const sx = 1.9 + rng() * 1.4;
+    const sy = 1.1 + rng() * 0.7;
+    const sz = 1.9 + rng() * 1.4;
     const groundY = getForestValleyHeight(x, z);
     boulders.push({
       x,
-      y: groundY + sy * 0.34,
+      y: groundY + sy * 0.26,
       z,
       sx,
       sy,
       sz,
-      rotX: (rng() - 0.5) * 0.25,
+      rotX: (rng() - 0.5) * 0.22,
       rotY: rng() * Math.PI * 2,
-      rotZ: (rng() - 0.5) * 0.25,
+      rotZ: (rng() - 0.5) * 0.22,
     });
   }
+
+  // ---------- Gęsta ściana prastarego lasu na obrzeżach doliny ----------
+  const borderRng = createSeededRng(seed + 901);
+  const streamOutZ = streamCenterZAt(53.0);
+
+  // Rząd 1: zwarta kurtyna świerków tuż za powalonymi kłodami
+  for (const side of [-1, 1] as const) {
+    for (let z = -74; z <= 74; z += 4.4) {
+      if (side > 0 && Math.abs(z - streamOutZ) < 2.8) continue;
+      const x = side * (55.4 + borderRng() * 1.8);
+      const tz = z + (borderRng() - 0.5) * 1.1;
+      const scale = 1.0 + borderRng() * 0.45;
+      trees.push({
+        x,
+        y: getForestValleyHeight(x, tz),
+        z: tz,
+        trunkRadius: 0.62 * scale,
+        trunkHeight: 4.8 * scale,
+        canopyRadius: 3.45 * scale,
+        canopyHeight: 7.4 * scale,
+        rotY: borderRng() * Math.PI * 2,
+        collidable: false,
+      });
+    }
+
+    for (let x = -53; x <= 53; x += 4.6) {
+      const behindKeep = Math.abs(x) < 12.0;
+      const tx = x + (borderRng() - 0.5) * 1.1;
+      const z = side * ((behindKeep ? 75.6 : 74.4) + borderRng() * 1.6);
+      const scale = (behindKeep ? 1.25 : 1.05) + borderRng() * 0.45;
+      trees.push({
+        x: tx,
+        y: getForestValleyHeight(tx, z),
+        z,
+        trunkRadius: 0.66 * scale,
+        trunkHeight: 5.2 * scale,
+        canopyRadius: 3.65 * scale,
+        canopyHeight: 7.8 * scale,
+        rotY: borderRng() * Math.PI * 2,
+        collidable: false,
+      });
+    }
+  }
+
+  // Drzewa obramowujące ujście strumienia + ciemny zagajnik w głębi za powalonym pniem
+  for (const [tx, tz, scale] of [
+    [56.0, streamOutZ - 3.6, 1.15],
+    [56.0, streamOutZ + 3.6, 1.2],
+    [61.2, streamOutZ + 0.3, 1.4],
+  ] as const) {
+    trees.push({
+      x: tx,
+      y: getForestValleyHeight(tx, tz),
+      z: tz,
+      trunkRadius: 0.68 * scale,
+      trunkHeight: 5.2 * scale,
+      canopyRadius: 3.8 * scale,
+      canopyHeight: 8.2 * scale,
+      rotY: borderRng() * Math.PI * 2,
+      collidable: false,
+    });
+  }
+
+  // Rząd 2+: gęsta puszcza wspinająca się po okolicznych wzgórzach (sylwetka na horyzoncie)
+  let rimAttempts = 0;
+  let rimAdded = 0;
+  while (rimAdded < 145 && rimAttempts < 1800) {
+    rimAttempts++;
+    const x = (borderRng() * 2 - 1) * 90;
+    const z = (borderRng() * 2 - 1) * 98;
+    if (Math.abs(x) < 57.5 && Math.abs(z) < 76.5) continue;
+    if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 5.8)) continue;
+
+    const scale = 1.18 + borderRng() * 0.62;
+    trees.push({
+      x,
+      y: getForestValleyHeight(x, z),
+      z,
+      trunkRadius: 0.72 * scale,
+      trunkHeight: 5.8 * scale,
+      canopyRadius: 3.9 * scale,
+      canopyHeight: 8.2 * scale,
+      rotY: borderRng() * Math.PI * 2,
+      collidable: false,
+    });
+    rimAdded++;
+  }
+
+  // Niewidzialne ściany kolizyjne schowane w powalonych kłodach i gęstwinie
+  // Wewnętrzne krawędzie: |X| = 52.0 oraz |Z| = 70.5
+  const barrierBottom = -4.0;
+  const barrierTop = 24.0;
+  const barrierSy = barrierTop - barrierBottom;
+  const barrierCy = barrierBottom + barrierSy * 0.5;
+  boxes.push(
+    { cx: -54.0, cy: barrierCy, cz: 0, sx: 4.0, sy: barrierSy, sz: 152.0, kind: 'wall', style: 'forest_barrier' },
+    { cx: 54.0, cy: barrierCy, cz: 0, sx: 4.0, sy: barrierSy, sz: 152.0, kind: 'wall', style: 'forest_barrier' },
+    { cx: 0, cy: barrierCy, cz: -72.5, sx: 116.0, sy: barrierSy, sz: 4.0, kind: 'wall', style: 'forest_barrier' },
+    { cx: 0, cy: barrierCy, cz: 72.5, sx: 116.0, sy: barrierSy, sz: 4.0, kind: 'wall', style: 'forest_barrier' }
+  );
 
   const spawnXs = [-8, -4, 0, 4, 8];
   const makeSpawns = (side: -1 | 1): Vec3[] =>

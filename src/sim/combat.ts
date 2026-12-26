@@ -43,6 +43,8 @@ import {
   MAGIC_BOLT_GRAVITY,
   PLAYER_REGEN_DELAY,
   RESPAWN_TIME,
+  BOT_RESPAWN_MIN,
+  BOT_RESPAWN_MAX,
   ROLE_STATS,
   SPEAR_GRAVITY,
   SPEAR_THRUST_HALF_WIDTH,
@@ -254,7 +256,12 @@ export function damageUnit(state: SimState, target: Unit, opts: DamageOptions) {
     target.chillTimer = 0;
     target.dashTimer = 0;
     target.deaths++;
-    target.respawnTimer = RESPAWN_TIME;
+    if (target.isPlayer) {
+      target.respawnTimer = RESPAWN_TIME;
+    } else {
+      target.respawnTimer =
+        BOT_RESPAWN_MIN + Math.random() * (BOT_RESPAWN_MAX - BOT_RESPAWN_MIN);
+    }
     target.collider.setEnabled(false);
     target.body.setEnabled(false);
 

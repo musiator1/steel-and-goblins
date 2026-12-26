@@ -10,7 +10,14 @@ export interface BoxBlock {
   rotY?: number;
   rotX?: number;
   kind: 'wall' | 'keep' | 'road' | 'camp' | 'ruin' | 'bridge';
-  style?: 'barbican' | 'bridge_rail' | 'watch_platform' | 'parapet' | 'courtyard';
+  style?:
+    | 'barbican'
+    | 'bridge_rail'
+    | 'watch_platform'
+    | 'parapet'
+    | 'courtyard'
+    | 'forest_barrier'
+    | 'fallen_log';
   team?: 'blue' | 'red';
 }
 

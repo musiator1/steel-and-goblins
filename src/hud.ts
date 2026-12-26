@@ -1,5 +1,9 @@
-import { ROLE_STATS } from './config';
-import type { FlagMarker, SimState, Team, Unit } from './types';
+import { isRewardedAdAvailable } from './ads';
+import { ROLE_ORDER, ROLE_STATS } from './config';
+import type { MatchRewardBreakdown } from './economy';
+import { isTouchDevice } from './mobile';
+import { isRoleUnlocked, subscribeSave } from './saveService';
+import type { FlagMarker, Role, SimState, Team, Unit } from './types';
 
 export interface Hud {
   update: (
@@ -10,12 +14,22 @@ export interface Hud {
     markers: FlagMarker[],
     now: number
   ) => void;
+  setMatchReward: (
+    reward: MatchRewardBreakdown | null,
+    opts?: { doubled?: boolean; adBusy?: boolean; adError?: string }
+  ) => void;
   reset: () => void;
 }
 
 const FLAG_ICON =
   '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
   '<path d="M5 3a1 1 0 0 1 2 0v1h11.5a.5.5 0 0 1 .4.8L16.5 8l2.4 3.2a.5.5 0 0 1-.4.8H7v9a1 1 0 1 1-2 0V3z"/>' +
+  '</svg>';
+
+const LOCK_ICON =
+  '<svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="5" y="11" width="14" height="10" rx="2"/>' +
+  '<path d="M8 11V7a4 4 0 0 1 8 0v4"/>' +
   '</svg>';
 
 function formatTime(sec: number): string {
@@ -85,12 +99,21 @@ export function createHud(callbacks: {
   onRestart: () => void;
   onResume: () => void;
   onReturnToMenu: () => void;
+  onOpenSettings: () => void;
+  onSelectRespawnRole: (role: Role) => void;
+  onRespawn: () => void;
+  onClaimDoubleGold: () => void;
 }): Hud {
   const crosshairEl = document.getElementById('crosshair')!;
   const markersLayerEl = document.getElementById('markers-layer')!;
   const topHudEl = document.getElementById('top-hud')!;
   const bottomHudEl = document.getElementById('bottom-hud')!;
   const hintEl = document.getElementById('hint')!;
+
+  const mobileControlsEl = document.getElementById('mobile-controls');
+  const btnSpecialEl = document.getElementById('btn-special');
+  const btnSpecialTextEl = document.getElementById('btn-special-text');
+  const btnScoresTouchEl = document.getElementById('btn-scores-touch');
 
   const flagsBlueEl = document.getElementById('flags-blue')!;
   const flagsRedEl = document.getElementById('flags-red')!;
@@ -108,13 +131,24 @@ export function createHud(callbacks: {
   const specialBoxEl = document.getElementById('special-box')!;
   const scoreboardEl = document.getElementById('scoreboard')!;
   const scoreboardContentEl = document.getElementById('scoreboard-content')!;
-  const centerMsgEl = document.getElementById('center-msg')!;
+  const centerMsgEl = document.getElementById('center-msg');
+
+  const respawnPanelEl = document.getElementById('respawn-panel')!;
+  const respawnTimerTextEl = document.getElementById('respawn-timer-text')!;
+  const respawnRolesEl = document.getElementById('respawn-roles')!;
+  const respawnBtn = document.getElementById('respawn-btn') as HTMLButtonElement;
+
   const pauseMenuEl = document.getElementById('pause-menu')!;
   const resumeBtn = document.getElementById('resume-btn')!;
+  const pauseSettingsBtn = document.getElementById('pause-settings-btn')!;
+  const pauseRestartBtn = document.getElementById('pause-restart-btn')!;
   const pauseMenuBtn = document.getElementById('pause-menu-btn')!;
+
   const matchEndEl = document.getElementById('match-end')!;
   const matchEndTitleEl = document.getElementById('match-end-title')!;
   const matchEndStatsEl = document.getElementById('match-end-stats')!;
+  const matchEndRewardEl = document.getElementById('match-end-reward')!;
+  const matchEndDoubleBtn = document.getElementById('match-end-double-btn') as HTMLButtonElement;
   const matchEndBoardEl = document.getElementById('match-end-board')!;
   const endMenuBtn = document.getElementById('end-menu-btn')!;
   const restartBtn = document.getElementById('restart-btn')!;
@@ -130,10 +164,51 @@ export function createHud(callbacks: {
     base: document.getElementById('marker-base-text')!,
   };
 
+  // Statyczne przyciski klas na panelu respawnu (tworzone raz, bez innerHTML w pętli)
+  const respawnRoleButtons = new Map<Role, HTMLButtonElement>();
+  ROLE_ORDER.forEach((role, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'respawn-role-btn';
+    btn.dataset.role = role;
+    btn.innerHTML =
+      `<span class="respawn-key">${idx + 1}</span>` +
+      `<span class="respawn-role-name">${ROLE_STATS[role].label}</span>` +
+      `<span class="respawn-lock" aria-hidden="true">${LOCK_ICON}</span>`;
+    btn.addEventListener('click', () => {
+      if (!isRoleUnlocked(role)) return;
+      callbacks.onSelectRespawnRole(role);
+    });
+    respawnRolesEl.appendChild(btn);
+    respawnRoleButtons.set(role, btn);
+  });
+
+  function syncRespawnRoleButtons(activeRole: Role) {
+    for (const [role, btn] of respawnRoleButtons) {
+      const unlocked = isRoleUnlocked(role);
+      btn.disabled = !unlocked;
+      btn.classList.toggle('is-locked', !unlocked);
+      btn.classList.toggle('selected', unlocked && role === activeRole);
+      btn.title = unlocked ? ROLE_STATS[role].label : `${ROLE_STATS[role].label} — Unlock in Main Menu`;
+    }
+  }
+
   restartBtn.addEventListener('click', callbacks.onRestart);
   resumeBtn.addEventListener('click', callbacks.onResume);
+  pauseSettingsBtn.addEventListener('click', callbacks.onOpenSettings);
+  pauseRestartBtn.addEventListener('click', callbacks.onRestart);
   pauseMenuBtn.addEventListener('click', callbacks.onReturnToMenu);
   endMenuBtn.addEventListener('click', callbacks.onReturnToMenu);
+  respawnBtn.addEventListener('click', () => {
+    if (!respawnBtn.disabled) {
+      callbacks.onRespawn();
+    }
+  });
+  matchEndDoubleBtn.addEventListener('click', () => {
+    if (!matchEndDoubleBtn.disabled) {
+      callbacks.onClaimDoubleGold();
+    }
+  });
 
   let lastHudTime = 0;
   let lastTick = 0;
@@ -143,6 +218,56 @@ export function createHud(callbacks: {
   let killToastTimer = 0;
   let wasScoreboardOpen = false;
   let renderedEndBoard = false;
+  let lastRenderedAlive = true;
+  let lastRenderedPendingRole: Role | null = null;
+  let lastRenderedRole: Role | null = null;
+
+  let currentReward: MatchRewardBreakdown | null = null;
+  let rewardDoubled = false;
+  let rewardAdBusy = false;
+  let rewardAdError = '';
+
+  subscribeSave(() => {
+    syncRespawnRoleButtons(lastRenderedPendingRole ?? lastRenderedRole ?? 'knight');
+  });
+
+  function renderMatchReward() {
+    if (!currentReward) {
+      matchEndRewardEl.style.display = 'none';
+      matchEndDoubleBtn.style.display = 'none';
+      return;
+    }
+
+    const parts: string[] = [`+${currentReward.participation} Match`];
+    if (currentReward.victory > 0) parts.push(`+${currentReward.victory} Win`);
+    if (currentReward.flags > 0) parts.push(`+${currentReward.flags} Flags`);
+    if (currentReward.kills > 0) parts.push(`+${currentReward.kills} Kills`);
+    if (currentReward.assists > 0) parts.push(`+${currentReward.assists} Assists`);
+
+    const totalEarned = rewardDoubled ? currentReward.total * 2 : currentReward.total;
+    matchEndRewardEl.style.display = 'flex';
+    matchEndRewardEl.innerHTML =
+      `<span class="reward-total">+${totalEarned} Gold${rewardDoubled ? ' (×2!)' : ''}</span>` +
+      `<span class="reward-breakdown">${parts.join(' · ')}</span>` +
+      (rewardAdError ? `<span class="reward-error">${rewardAdError}</span>` : '');
+
+    const canShowDouble = !rewardDoubled && isRewardedAdAvailable();
+    matchEndDoubleBtn.style.display = canShowDouble ? 'inline-flex' : 'none';
+    matchEndDoubleBtn.disabled = rewardAdBusy;
+    matchEndDoubleBtn.textContent = rewardAdBusy
+      ? 'Loading Ad...'
+      : `×2 Gold (+${currentReward.total}) · Watch Ad`;
+  }
+
+  function syncSpecialButton(state: 'ready' | 'active' | 'on-cd', label: string) {
+    if (!btnSpecialEl) return;
+    btnSpecialEl.classList.toggle('ready', state === 'ready');
+    btnSpecialEl.classList.toggle('active', state === 'active');
+    btnSpecialEl.classList.toggle('on-cd', state === 'on-cd');
+    if (btnSpecialTextEl) {
+      btnSpecialTextEl.textContent = label;
+    }
+  }
 
   function reset() {
     lastSeenEventId = 0;
@@ -151,21 +276,61 @@ export function createHud(callbacks: {
     killToastTimer = 0;
     wasScoreboardOpen = false;
     renderedEndBoard = false;
+    lastRenderedAlive = true;
+    lastRenderedPendingRole = null;
+    lastRenderedRole = null;
+    currentReward = null;
+    rewardDoubled = false;
+    rewardAdBusy = false;
+    rewardAdError = '';
     bannerEl.className = '';
     killToastEl.classList.remove('visible');
     statusBadgeEl.style.display = 'none';
     carrierBadgeEl.style.display = 'none';
     scoreboardEl.style.display = 'none';
+    respawnPanelEl.style.display = 'none';
     pauseMenuEl.style.display = 'none';
     matchEndEl.style.display = 'none';
-    centerMsgEl.style.display = 'none';
+    matchEndRewardEl.style.display = 'none';
+    matchEndDoubleBtn.style.display = 'none';
+    if (centerMsgEl) centerMsgEl.style.display = 'none';
+    btnScoresTouchEl?.classList.remove('is-active');
+    syncSpecialButton('ready', 'DASH');
     lastHudTime = 0;
   }
 
   return {
     reset,
 
+    setMatchReward(reward, opts) {
+      currentReward = reward;
+      rewardDoubled = Boolean(opts?.doubled);
+      rewardAdBusy = Boolean(opts?.adBusy);
+      rewardAdError = opts?.adError ?? '';
+      renderMatchReward();
+    },
+
     update(state, inMenu, isPaused, scoreboardOpen, markers, now) {
+      const touch = isTouchDevice();
+      const p = state.player;
+      const isRespawning = !inMenu && !isPaused && state.matchPhase === 'playing' && !p.alive;
+      const showBoard = scoreboardOpen && !isPaused && state.matchPhase === 'playing';
+      const showMobileControls =
+        !inMenu && !isPaused && state.matchPhase === 'playing' && p.alive;
+
+      document.body.classList.toggle('in-menu', inMenu);
+      document.body.classList.toggle('is-paused', !inMenu && isPaused);
+      document.body.classList.toggle('is-ended', !inMenu && state.matchPhase === 'ended');
+      document.body.classList.toggle('is-respawning', isRespawning);
+      document.body.classList.toggle('is-playing', showMobileControls);
+      document.body.classList.toggle('scoreboard-open', showBoard);
+
+      if (mobileControlsEl) {
+        mobileControlsEl.style.display = showMobileControls ? '' : 'none';
+        mobileControlsEl.setAttribute('aria-hidden', String(!showMobileControls));
+      }
+      btnScoresTouchEl?.classList.toggle('is-active', showBoard);
+
       if (inMenu) {
         crosshairEl.style.display = 'none';
         markersLayerEl.style.display = 'none';
@@ -174,18 +339,19 @@ export function createHud(callbacks: {
         hintEl.style.display = 'none';
         bannerEl.className = '';
         scoreboardEl.style.display = 'none';
+        respawnPanelEl.style.display = 'none';
         pauseMenuEl.style.display = 'none';
         matchEndEl.style.display = 'none';
-        centerMsgEl.style.display = 'none';
+        if (centerMsgEl) centerMsgEl.style.display = 'none';
         lastTick = now;
         return;
       }
 
-      crosshairEl.style.display = 'block';
+      crosshairEl.style.display = p.alive && !isPaused && state.matchPhase === 'playing' ? 'block' : 'none';
       markersLayerEl.style.display = 'block';
       topHudEl.style.display = 'flex';
-      bottomHudEl.style.display = 'flex';
-      hintEl.style.display = 'block';
+      bottomHudEl.style.display = p.alive ? 'flex' : 'none';
+      hintEl.style.display = touch || !p.alive ? 'none' : 'block';
 
       for (const m of markers) {
         const el = markerEls[m.id];
@@ -243,13 +409,28 @@ export function createHud(callbacks: {
         }
       }
 
-      const showBoard = scoreboardOpen && !isPaused && state.matchPhase === 'playing';
       const boardJustOpened = showBoard && !wasScoreboardOpen;
       wasScoreboardOpen = showBoard;
       scoreboardEl.style.display = showBoard ? 'flex' : 'none';
 
-      if (!boardJustOpened && now - lastHudTime < 65 && now !== 0) return;
+      const roleChanged = p.role !== lastRenderedRole;
+      const aliveChanged = p.alive !== lastRenderedAlive;
+      const pendingChanged = p.pendingRole !== lastRenderedPendingRole;
+
+      if (
+        !boardJustOpened &&
+        !roleChanged &&
+        !aliveChanged &&
+        !pendingChanged &&
+        now - lastHudTime < 65 &&
+        now !== 0
+      ) {
+        return;
+      }
       lastHudTime = now;
+      lastRenderedAlive = p.alive;
+      lastRenderedPendingRole = p.pendingRole;
+      lastRenderedRole = p.role;
 
       flagsBlueEl.textContent = String(state.blueFlags);
       flagsRedEl.textContent = String(state.redFlags);
@@ -264,12 +445,11 @@ export function createHud(callbacks: {
         timerEl.className = '';
       }
 
-      const p = state.player;
       const roleStats = ROLE_STATS[p.role];
       const pct = Math.max(0, (p.hp / p.maxHp) * 100);
       hpFillEl.style.width = `${pct}%`;
       hpFillEl.style.background = pct > 35 ? '#2ed573' : '#ff5252';
-      hpTextEl.textContent = `${Math.ceil(p.hp)} / ${p.maxHp} · ${roleStats.label}${
+      hpTextEl.textContent = `${Math.max(0, Math.ceil(p.hp))} / ${p.maxHp} · ${roleStats.label}${
         p.role === 'spearman' && !p.hasSpear ? ' (Fists)' : ''
       }`;
 
@@ -277,22 +457,27 @@ export function createHud(callbacks: {
       guardFillEl.style.width = `${gPct}%`;
       guardFillEl.style.background = p.stunTimer > 0 ? '#f87171' : '#93c5fd';
 
-      // Special indicator (Q)
+      // Special indicator (desktop: #special-box, mobile: #btn-special)
+      const keyPrefix = touch ? '' : 'Q · ';
       if (p.role === 'spearman' && !p.hasSpear) {
         const mySpear = state.droppedSpears.find((s) => s.ownerId === p.id);
         specialBoxEl.className = 'on-cd';
         specialBoxEl.textContent = mySpear
           ? `SPEAR ${mySpear.returnTimer.toFixed(1)}s`
           : 'THROWN';
+        syncSpecialButton('on-cd', mySpear ? `${mySpear.returnTimer.toFixed(1)}s` : 'OUT');
       } else if (p.specialActiveTimer > 0) {
         specialBoxEl.className = 'active';
         specialBoxEl.textContent = `${roleStats.specialLabel} ${p.specialActiveTimer.toFixed(1)}s`;
+        syncSpecialButton('active', `${p.specialActiveTimer.toFixed(1)}s`);
       } else if (p.specialCooldown > 0) {
         specialBoxEl.className = 'on-cd';
-        specialBoxEl.textContent = `Q · ${p.specialCooldown.toFixed(1)}s`;
+        specialBoxEl.textContent = `${keyPrefix}${p.specialCooldown.toFixed(1)}s`;
+        syncSpecialButton('on-cd', `${p.specialCooldown.toFixed(1)}s`);
       } else {
         specialBoxEl.className = 'ready';
-        specialBoxEl.textContent = `Q · ${roleStats.specialLabel}`;
+        specialBoxEl.textContent = `${keyPrefix}${roleStats.specialLabel}`;
+        syncSpecialButton('ready', roleStats.specialLabel);
       }
 
       // Status badge (Frozen / Stunned / Chilled)
@@ -323,9 +508,10 @@ export function createHud(callbacks: {
       }
 
       if (state.matchPhase === 'ended') {
+        respawnPanelEl.style.display = 'none';
         matchEndEl.style.display = 'flex';
         pauseMenuEl.style.display = 'none';
-        centerMsgEl.style.display = 'none';
+        if (centerMsgEl) centerMsgEl.style.display = 'none';
         const won = state.winner === 'blue';
         matchEndTitleEl.textContent = won ? 'VICTORY' : 'DEFEAT';
         matchEndTitleEl.style.color = won ? '#63b3ed' : '#fc8181';
@@ -334,20 +520,35 @@ export function createHud(callbacks: {
         if (!renderedEndBoard) {
           renderedEndBoard = true;
           matchEndBoardEl.innerHTML = buildScoreboardHtml(state);
+          renderMatchReward();
         }
       } else {
         renderedEndBoard = false;
         matchEndEl.style.display = 'none';
         if (isPaused) {
           pauseMenuEl.style.display = 'flex';
-          centerMsgEl.style.display = 'none';
+          respawnPanelEl.style.display = 'none';
+          if (centerMsgEl) centerMsgEl.style.display = 'none';
         } else if (!p.alive) {
           pauseMenuEl.style.display = 'none';
-          centerMsgEl.style.display = 'block';
-          centerMsgEl.textContent = `Respawning in ${p.respawnTimer.toFixed(1)}s`;
+          if (centerMsgEl) centerMsgEl.style.display = 'none';
+          respawnPanelEl.style.display = 'flex';
+          const selectedRole = p.pendingRole ?? p.role;
+          syncRespawnRoleButtons(selectedRole);
+
+          if (p.respawnTimer > 0) {
+            respawnTimerTextEl.textContent = `Respawning in ${p.respawnTimer.toFixed(1)}s`;
+            respawnBtn.disabled = true;
+            respawnBtn.textContent = `Wait ${p.respawnTimer.toFixed(1)}s`;
+          } else {
+            respawnTimerTextEl.textContent = 'Choose your class & redeploy';
+            respawnBtn.disabled = false;
+            respawnBtn.textContent = touch ? 'Respawn' : 'Respawn (Space)';
+          }
         } else {
           pauseMenuEl.style.display = 'none';
-          centerMsgEl.style.display = 'none';
+          respawnPanelEl.style.display = 'none';
+          if (centerMsgEl) centerMsgEl.style.display = 'none';
         }
       }
     },

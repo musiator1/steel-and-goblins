@@ -26,12 +26,18 @@ import {
   SPEAR_GRAVITY,
   SPEAR_THROW_SPEED,
   UNIT_CHEST_OFFSET,
+  UNIT_FEET_OFFSET,
+  UNIT_RADIUS,
 } from './config';
 import type { Command, SimState, Unit } from './types';
 
 function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
+
+// Low probe height (~0.55 m above floor) so citadel parapets & stair cheek walls are detected
+const LOW_WALL_OFFSET = -0.35;
+const SHOULDER_OFFSET = Math.max(0.28, UNIT_RADIUS - 0.11);
 
 // ---------- Lane / Waypoint Routing ----------
 
@@ -53,6 +59,14 @@ interface BotRouteMemory {
   lastX: number;
   lastZ: number;
   wasCarrier: boolean;
+  progressX: number;
+  progressZ: number;
+  stuckTime: number;
+  stuckCount: number;
+  unstickTimer: number;
+  unstickDirX: number;
+  unstickDirZ: number;
+  unstickSide: 1 | -1;
 }
 
 const BLACKMIRE_LANES: readonly LaneDef[] = [
@@ -162,7 +176,7 @@ const COURTYARD_LANES: readonly LaneDef[] = [
   {
     // Main cobblestone road skirting both barbicans
     id: 'cv_mid_road',
-    weight: 0.70,
+    weight: 0.7,
     jitter: 1.3,
     points: [
       [6.5, 33],
@@ -200,17 +214,151 @@ const COURTYARD_LANES: readonly LaneDef[] = [
   },
 ];
 
+// Royal Citadel lanes:
+// - 66% straight through the center stairs & central goblin courtyard
+// - 18% center courtyard <-> upper gallery via central side stairs (Z = 0)
+// - 16% full upper gallery flank (|X| = 37.8..42.5, clearing bastion walls, towers, pillars & cover)
+const CITADEL_LANES: readonly LaneDef[] = [
+  {
+    id: 'ct_mid_west',
+    weight: 0.27,
+    jitter: 1.1,
+    points: [
+      [-5.6, 44.0],
+      [-2.5, 38.0],
+      [-2.0, 27.5],
+      [-2.0, 17.5],
+      [-3.0, 0.0],
+      [-2.0, -17.5],
+      [-2.0, -27.5],
+      [-2.5, -38.0],
+      [-5.6, -44.0],
+    ],
+  },
+  {
+    id: 'ct_mid_east',
+    weight: 0.27,
+    jitter: 1.1,
+    points: [
+      [5.6, 44.0],
+      [2.5, 38.0],
+      [2.0, 27.5],
+      [2.0, 17.5],
+      [3.0, 0.0],
+      [2.0, -17.5],
+      [2.0, -27.5],
+      [2.5, -38.0],
+      [5.6, -44.0],
+    ],
+  },
+  {
+    id: 'ct_mid_cross_we',
+    weight: 0.12,
+    jitter: 0.9,
+    points: [
+      [-5.6, 44.0],
+      [-2.0, 38.0],
+      [0.0, 27.5],
+      [0.0, 17.5],
+      [0.0, 0.0],
+      [0.0, -17.5],
+      [0.0, -27.5],
+      [2.0, -38.0],
+      [5.6, -44.0],
+    ],
+  },
+  {
+    id: 'ct_mid_to_west_gallery',
+    weight: 0.09,
+    jitter: 0.75,
+    points: [
+      [-5.6, 44.0],
+      [-2.0, 38.0],
+      [0.0, 27.5],
+      [0.0, 17.5],
+      [0.0, 0.0],
+      [-21.0, 0.0],
+      [-37.8, 0.0],
+      [-37.8, -14.0],
+      [-38.5, -26.5],
+      [-42.5, -39.0],
+      [-42.5, -45.5],
+      [-11.5, -45.5],
+    ],
+  },
+  {
+    id: 'ct_mid_to_east_gallery',
+    weight: 0.09,
+    jitter: 0.75,
+    points: [
+      [5.6, 44.0],
+      [2.0, 38.0],
+      [0.0, 27.5],
+      [0.0, 17.5],
+      [0.0, 0.0],
+      [21.0, 0.0],
+      [37.8, 0.0],
+      [37.8, -14.0],
+      [38.5, -26.5],
+      [42.5, -39.0],
+      [42.5, -45.5],
+      [11.5, -45.5],
+    ],
+  },
+  {
+    id: 'ct_west_gallery_flank',
+    weight: 0.08,
+    jitter: 0.75,
+    points: [
+      [-11.5, 45.5],
+      [-42.5, 45.5],
+      [-42.5, 39.0],
+      [-38.5, 26.5],
+      [-37.8, 14.0],
+      [-37.8, 0.0],
+      [-37.8, -14.0],
+      [-38.5, -26.5],
+      [-42.5, -39.0],
+      [-42.5, -45.5],
+      [-11.5, -45.5],
+    ],
+  },
+  {
+    id: 'ct_east_gallery_flank',
+    weight: 0.08,
+    jitter: 0.75,
+    points: [
+      [11.5, 45.5],
+      [42.5, 45.5],
+      [42.5, 39.0],
+      [38.5, 26.5],
+      [37.8, 14.0],
+      [37.8, 0.0],
+      [37.8, -14.0],
+      [38.5, -26.5],
+      [42.5, -39.0],
+      [42.5, -45.5],
+      [11.5, -45.5],
+    ],
+  },
+];
+
 const routeMemoryByState = new WeakMap<SimState, Map<number, BotRouteMemory>>();
 
 function getActiveMapId(state: SimState): string {
-  // Jeśli Twoje SimState przechowuje mapę/id mapy pod inną nazwą, zmień tylko tę funkcję.
   const s = state as SimState & { map?: { id?: string }; mapId?: string };
   return s.map?.id ?? s.mapId ?? '';
 }
 
+function getGroundY(state: SimState, x: number, z: number, fallbackY: number): number {
+  const s = state as SimState & { map?: { getHeight?: (x: number, z: number) => number } };
+  return s.map?.getHeight ? s.map.getHeight(x, z) + UNIT_FEET_OFFSET : fallbackY;
+}
+
 function getLanesForMap(mapId: string): readonly LaneDef[] | null {
   if (mapId === 'blackmire') return BLACKMIRE_LANES;
-  if (mapId === 'courtyard' || mapId === 'citadel') return COURTYARD_LANES;
+  if (mapId === 'citadel') return CITADEL_LANES;
+  if (mapId === 'courtyard') return COURTYARD_LANES;
   return null;
 }
 
@@ -227,51 +375,6 @@ function pickWeightedLane(lanes: readonly LaneDef[], avoidId?: string): LaneDef 
     if (r <= 0) return l;
   }
   return lanes[0];
-}
-
-function getBotRouteMemory(
-  state: SimState,
-  u: Unit,
-  mapId: string,
-  lanes: readonly LaneDef[],
-  isCarrier: boolean
-): { lane: LaneDef; lateralOffset: number } {
-  let table = routeMemoryByState.get(state);
-  if (!table) {
-    table = new Map<number, BotRouteMemory>();
-    routeMemoryByState.set(state, table);
-  }
-
-  let mem = table.get(u.id);
-  const respawned =
-    mem !== undefined && Math.hypot(u.x - mem.lastX, u.z - mem.lastZ) > 18;
-  const startedCarrying = mem !== undefined && isCarrier && !mem.wasCarrier;
-
-  if (!mem || mem.mapId !== mapId || mem.team !== u.team || respawned || startedCarrying) {
-    // On flag pickup, switch to a fresh flank/boardwalk route (avoiding the lagoon shortcut when possible)
-    const preferredLanes =
-      isCarrier && mapId === 'blackmire'
-        ? lanes.filter((l) => l.id !== 'bm_lagoon_shortcut')
-        : lanes;
-    const chosen = pickWeightedLane(preferredLanes, mem?.laneId);
-    mem = {
-      mapId,
-      team: u.team,
-      laneId: chosen.id,
-      lateralOffset: randRange(-chosen.jitter, chosen.jitter),
-      lastX: u.x,
-      lastZ: u.z,
-      wasCarrier: isCarrier,
-    };
-    table.set(u.id, mem);
-  } else {
-    mem.lastX = u.x;
-    mem.lastZ = u.z;
-    mem.wasCarrier = isCarrier;
-  }
-
-  const lane = lanes.find((l) => l.id === mem!.laneId) ?? lanes[0];
-  return { lane, lateralOffset: mem.lateralOffset };
 }
 
 function projectOntoPolyline(
@@ -305,32 +408,114 @@ function projectOntoPolyline(
   return { segIdx: bestSeg, t: bestT, dist: bestDist };
 }
 
+function pickClosestLane(lanes: readonly LaneDef[], x: number, z: number): LaneDef {
+  let best = lanes[0];
+  let bestDist = Infinity;
+  for (const l of lanes) {
+    const d = projectOntoPolyline(x, z, l.points).dist;
+    if (d < bestDist) {
+      bestDist = d;
+      best = l;
+    }
+  }
+  return best;
+}
+
+function ensureRouteMemory(
+  state: SimState,
+  u: Unit,
+  mapId: string,
+  lanes: readonly LaneDef[],
+  isCarrier: boolean
+): BotRouteMemory {
+  let table = routeMemoryByState.get(state);
+  if (!table) {
+    table = new Map<number, BotRouteMemory>();
+    routeMemoryByState.set(state, table);
+  }
+
+  let mem = table.get(u.id);
+  const respawned =
+    mem !== undefined && Math.hypot(u.x - mem.lastX, u.z - mem.lastZ) > 18;
+  const startedCarrying = mem !== undefined && isCarrier && !mem.wasCarrier;
+
+  if (!mem || mem.mapId !== mapId || mem.team !== u.team || respawned || startedCarrying) {
+    const preferredLanes =
+      isCarrier && mapId === 'blackmire'
+        ? lanes.filter((l) => l.id !== 'bm_lagoon_shortcut')
+        : lanes;
+    const chosen =
+      startedCarrying && mapId === 'citadel' && Math.abs(u.z) < 40
+        ? pickClosestLane(preferredLanes, u.x, u.z)
+        : pickWeightedLane(preferredLanes, mem?.laneId);
+    mem = {
+      mapId,
+      team: u.team,
+      laneId: chosen.id,
+      lateralOffset: randRange(-chosen.jitter, chosen.jitter),
+      lastX: u.x,
+      lastZ: u.z,
+      wasCarrier: isCarrier,
+      progressX: u.x,
+      progressZ: u.z,
+      stuckTime: 0,
+      stuckCount: 0,
+      unstickTimer: 0,
+      unstickDirX: 0,
+      unstickDirZ: 0,
+      unstickSide: u.id % 2 === 0 ? 1 : -1,
+    };
+    table.set(u.id, mem);
+  } else {
+    mem.lastX = u.x;
+    mem.lastZ = u.z;
+    mem.wasCarrier = isCarrier;
+  }
+
+  return mem;
+}
+
 function steerAlongLane(
   state: SimState,
   u: Unit,
   destX: number,
   destZ: number,
-  isCarrier: boolean
+  isCarrier: boolean,
+  blockedDirectly: boolean
 ): { x: number; z: number } {
   const directDist = Math.hypot(destX - u.x, destZ - u.z);
-  if (directDist < 12.0) return { x: destX, z: destZ };
+  if (directDist < 12.0 && !blockedDirectly) return { x: destX, z: destZ };
 
   const mapId = getActiveMapId(state);
   const lanes = getLanesForMap(mapId);
   if (!lanes || lanes.length === 0) return { x: destX, z: destZ };
 
-  const { lane, lateralOffset } = getBotRouteMemory(state, u, mapId, lanes, isCarrier);
-  const rawPts = lane.points;
-  if (rawPts.length < 2) return { x: destX, z: destZ };
+  const mem = ensureRouteMemory(state, u, mapId, lanes, isCarrier);
+  let lane = lanes.find((l) => l.id === mem.laneId) ?? lanes[0];
 
-  // Orient polyline toward destination (works symmetrically for attack & flag return)
-  const first = rawPts[0];
-  const last = rawPts[rawPts.length - 1];
-  const dStart = Math.hypot(destX - first[0], destZ - first[1]);
-  const dEnd = Math.hypot(destX - last[0], destZ - last[1]);
-  const pts = dStart < dEnd ? [...rawPts].reverse() : rawPts;
+  const orientPoints = (rawPts: readonly LanePoint[]) => {
+    const first = rawPts[0];
+    const last = rawPts[rawPts.length - 1];
+    const dStart = Math.hypot(destX - first[0], destZ - first[1]);
+    const dEnd = Math.hypot(destX - last[0], destZ - last[1]);
+    return dStart < dEnd ? [...rawPts].reverse() : rawPts;
+  };
 
-  const uProj = projectOntoPolyline(u.x, u.z, pts);
+  let pts = orientPoints(lane.points);
+  if (pts.length < 2) return { x: destX, z: destZ };
+
+  let uProj = projectOntoPolyline(u.x, u.z, pts);
+
+  // On Citadel, if a bot drifted far from its lane in mid-field, snap to the nearest valid lane
+  // instead of attempting to cut sideways through citadel walls/parapets
+  if (mapId === 'citadel' && uProj.dist > 13.0 && Math.abs(u.z) < 42.0) {
+    lane = pickClosestLane(lanes, u.x, u.z);
+    mem.laneId = lane.id;
+    mem.lateralOffset = randRange(-lane.jitter * 0.65, lane.jitter * 0.65);
+    pts = orientPoints(lane.points);
+    uProj = projectOntoPolyline(u.x, u.z, pts);
+  }
+
   const dProj = projectOntoPolyline(destX, destZ, pts);
 
   // Already at or past destination's progress along this lane -> head straight in
@@ -357,15 +542,15 @@ function steerAlongLane(
 
   let [wx, wz] = pts[targetIdx];
 
-  // Apply gentle persistent perpendicular offset so bots spread naturally along bridges/trails
+  // Apply gentle persistent perpendicular offset so bots spread naturally along stairs/corridors
   if (targetIdx > 0 && targetIdx < pts.length - 1) {
     const prev = pts[targetIdx - 1];
     const next = pts[targetIdx + 1];
     const dx = next[0] - prev[0];
     const dz = next[1] - prev[1];
     const len = Math.hypot(dx, dz) || 1;
-    wx += (-dz / len) * lateralOffset;
-    wz += (dx / len) * lateralOffset;
+    wx += (-dz / len) * mem.lateralOffset;
+    wz += (dx / len) * mem.lateralOffset;
   }
 
   return { x: wx, z: wz };
@@ -400,6 +585,28 @@ function hasWallBetween(
     (col) => state.staticWallHandles.has(col.handle)
   );
   return hit !== null;
+}
+
+function castWallRayDist(
+  state: SimState,
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  maxDist: number
+): number | null {
+  const hit = state.world.castRay(
+    new RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: 0, z: dz }),
+    maxDist,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (col) => state.staticWallHandles.has(col.handle)
+  );
+  return hit !== null ? hit.timeOfImpact : null;
 }
 
 function pickEnemyTarget(u: Unit, state: SimState): Unit | null {
@@ -492,29 +699,59 @@ function updateEscortState(u: Unit, state: SimState, dt: number) {
   u.followPlayer = Math.random() < chance;
 }
 
+function probeMoveClearance(
+  state: SimState,
+  u: Unit,
+  dx: number,
+  dz: number,
+  dist: number,
+  isCitadel: boolean,
+  checkShoulders: boolean
+): number | null {
+  const chestY = u.y + UNIT_CHEST_OFFSET;
+  const lowY = u.y + LOW_WALL_OFFSET;
+  let minHit = Infinity;
+
+  const hChest = castWallRayDist(state, u.x, chestY, u.z, dx, dz, dist);
+  if (hChest !== null && hChest < minHit) minHit = hChest;
+
+  if (isCitadel) {
+    const hLow = castWallRayDist(state, u.x, lowY, u.z, dx, dz, dist);
+    if (hLow !== null && hLow < minHit) minHit = hLow;
+  }
+
+  if (checkShoulders) {
+    const perpX = -dz * SHOULDER_OFFSET;
+    const perpZ = dx * SHOULDER_OFFSET;
+    const shoulderDist = dist * 0.85;
+    for (const side of [-1, 1] as const) {
+      const sx = u.x + perpX * side;
+      const sz = u.z + perpZ * side;
+      const hsChest = castWallRayDist(state, sx, chestY, sz, dx, dz, shoulderDist);
+      if (hsChest !== null && hsChest < minHit) minHit = hsChest;
+      if (isCitadel) {
+        const hsLow = castWallRayDist(state, sx, lowY, sz, dx, dz, shoulderDist);
+        if (hsLow !== null && hsLow < minHit) minHit = hsLow;
+      }
+    }
+  }
+
+  return minHit < Infinity ? minHit : null;
+}
+
 function steerAroundWalls(
   state: SimState,
   u: Unit,
   dirX: number,
-  dirZ: number
+  dirZ: number,
+  isCitadel: boolean,
+  preferredSide: 1 | -1
 ): { x: number; z: number } {
-  const rayOrigin = { x: u.x, y: u.y + UNIT_CHEST_OFFSET, z: u.z };
-  const probe = (dx: number, dz: number, dist: number) =>
-    state.world.castRay(
-      new RAPIER.Ray(rayOrigin, { x: dx, y: 0, z: dz }),
-      dist,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      (col) => state.staticWallHandles.has(col.handle)
-    );
+  if (!probeMoveClearance(state, u, dirX, dirZ, 3.0, isCitadel, true)) {
+    return { x: dirX, z: dirZ };
+  }
 
-  if (!probe(dirX, dirZ, 3.0)) return { x: dirX, z: dirZ };
-
-  const preferredSide = u.id % 2 === 0 ? 1 : -1;
-  const angles = [0.55, 0.98, 1.42, 1.85]; // ~31°, 56°, 81°, 106°
+  const angles = [0.48, 0.88, 1.32, 1.75, 2.25]; // ~27°, 50°, 76°, 100°, 129°
   let bestDist = -1;
   let bestX = -dirZ * preferredSide;
   let bestZ = dirX * preferredSide;
@@ -526,10 +763,46 @@ function steerAroundWalls(
       const s = Math.sin(a);
       const rx = dirX * c - dirZ * s;
       const rz = dirX * s + dirZ * c;
-      const hit = probe(rx, rz, 4.2);
-      if (!hit) return { x: rx, z: rz };
-      if (hit.timeOfImpact > bestDist) {
-        bestDist = hit.timeOfImpact;
+      const hit = probeMoveClearance(state, u, rx, rz, 4.2, isCitadel, true);
+      if (hit === null) return { x: rx, z: rz };
+      if (hit > bestDist) {
+        bestDist = hit;
+        bestX = rx;
+        bestZ = rz;
+      }
+    }
+  }
+
+  return { x: bestX, z: bestZ };
+}
+
+function pickUnstickDir(
+  state: SimState,
+  u: Unit,
+  dirX: number,
+  dirZ: number,
+  isCitadel: boolean,
+  preferredSide: 1 | -1
+): { x: number; z: number } {
+  // Prefer sideways / back-angled escape directions instead of pushing forward into the same wall
+  const angles = [1.22, 1.57, 2.05, 2.55, Math.PI, 0.78]; // ~70°, 90°, 117°, 146°, 180°, 45°
+  let bestDist = -1;
+  let bestX = -dirZ * preferredSide;
+  let bestZ = dirX * preferredSide;
+
+  for (const ang of angles) {
+    const sides: ReadonlyArray<1 | -1> =
+      ang === Math.PI ? [preferredSide] : [preferredSide, (preferredSide === 1 ? -1 : 1)];
+    for (const side of sides) {
+      const a = ang * side;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const rx = dirX * c - dirZ * s;
+      const rz = dirX * s + dirZ * c;
+      const hit = probeMoveClearance(state, u, rx, rz, 4.8, isCitadel, true);
+      if (hit === null) return { x: rx, z: rz };
+      if (hit > bestDist) {
+        bestDist = hit;
         bestX = rx;
         bestZ = rz;
       }
@@ -559,6 +832,10 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
 
   updateEscortState(u, state, dt);
 
+  const mapId = getActiveMapId(state);
+  const isCitadel = mapId === 'citadel';
+  const lanes = getLanesForMap(mapId);
+
   u.focusTimer -= dt;
   let target =
     u.focusTargetId !== null
@@ -575,14 +852,29 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
   const enemyFlag = state.flags.find((f) => f.team !== u.team)!;
   const isCarrier = enemyFlag.status === 'carried' && enemyFlag.carrierId === u.id;
 
+  const mem = lanes ? ensureRouteMemory(state, u, mapId, lanes, isCarrier) : null;
+
   const stats = ROLE_STATS[u.role];
   const meleeDisarmed = u.role === 'spearman' && !u.hasSpear;
   const effectiveRange = meleeDisarmed ? FIST_RANGE : stats.attackRange;
+
+  const isPathBlockedLow = (tx: number, tz: number, ty: number) =>
+    isCitadel &&
+    hasWallBetween(
+      state,
+      u.x,
+      u.y + LOW_WALL_OFFSET,
+      u.z,
+      tx,
+      ty + LOW_WALL_OFFSET,
+      tz
+    );
 
   // Priority 1: disarmed Spearman retrieves nearby dropped spear
   let moveTargetX: number | null = null;
   let moveTargetZ: number | null = null;
   let useLaneRouting = false;
+  let blockedDirectly = false;
   let moveScale = 1.0;
 
   if (meleeDisarmed) {
@@ -592,20 +884,33 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
       if (ds <= 16) {
         moveTargetX = mySpear.pickupX;
         moveTargetZ = mySpear.pickupZ;
+        if (ds > 4.0 && isPathBlockedLow(mySpear.pickupX, mySpear.pickupZ, getGroundY(state, mySpear.pickupX, mySpear.pickupZ, u.y))) {
+          useLaneRouting = true;
+          blockedDirectly = true;
+        }
       }
     }
   }
 
-  // Priority 2: flag carrier runs home along a boardwalk / forest flank
+  // Priority 2: flag carrier runs home along a lane
   if (moveTargetX === null && isCarrier) {
     moveTargetX = ownFlag.homeX;
     moveTargetZ = ownFlag.homeZ;
     useLaneRouting = true;
+    blockedDirectly = isPathBlockedLow(
+      ownFlag.homeX,
+      ownFlag.homeZ,
+      getGroundY(state, ownFlag.homeX, ownFlag.homeZ, u.y)
+    );
   } else if (moveTargetX === null && ownFlag.status === 'dropped') {
     const distDrop = Math.hypot(ownFlag.x - u.x, ownFlag.z - u.z);
     if (distDrop < 16) {
       moveTargetX = ownFlag.x;
       moveTargetZ = ownFlag.z;
+      if (distDrop > 4.0 && isPathBlockedLow(ownFlag.x, ownFlag.z, getGroundY(state, ownFlag.x, ownFlag.z, u.y))) {
+        useLaneRouting = true;
+        blockedDirectly = true;
+      }
     }
   }
 
@@ -618,7 +923,13 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
   ) {
     moveTargetX = enemyFlag.x;
     moveTargetZ = enemyFlag.z;
-    useLaneRouting = Math.hypot(enemyFlag.x - u.x, enemyFlag.z - u.z) >= 12;
+    const distEnemyFlag = Math.hypot(enemyFlag.x - u.x, enemyFlag.z - u.z);
+    blockedDirectly = isPathBlockedLow(
+      enemyFlag.x,
+      enemyFlag.z,
+      getGroundY(state, enemyFlag.x, enemyFlag.z, u.y)
+    );
+    useLaneRouting = distEnemyFlag >= 12 || (distEnemyFlag > 4.0 && blockedDirectly);
   }
 
   // Priority 4: escort player if assigned
@@ -628,6 +939,10 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
     if (distP > orbitR + 2.5) {
       moveTargetX = state.player.x;
       moveTargetZ = state.player.z;
+      if (isPathBlockedLow(state.player.x, state.player.z, state.player.y)) {
+        useLaneRouting = true;
+        blockedDirectly = true;
+      }
     } else if (distP > orbitR - 1.2) {
       const ang = Math.atan2(u.z - state.player.z, u.x - state.player.x) + u.escortOrbitDir * 0.85;
       moveTargetX = state.player.x + Math.cos(ang) * orbitR;
@@ -693,13 +1008,23 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
       if (enemyDist > desiredRange + 0.6) {
         moveTargetX = target.x;
         moveTargetZ = target.z;
-        // Stick to boardwalks / forest flanks until close enough (or with clear nearby LOS) to engage
-        const activeMap = getActiveMapId(state);
-        const engageDist = activeMap === 'blackmire' ? 13.0 : 14.0;
-        if (enemyDist > engageDist && !(canSeeTarget && enemyDist <= 16.0)) {
+        const engageDist = mapId === 'blackmire' ? 13.0 : 14.0;
+        if (isCitadel) {
+          const lowBlocked = isPathBlockedLow(target.x, target.z, target.y);
+          const clearWalk = canSeeTarget && !lowBlocked;
+          if (!clearWalk && enemyDist > 3.5) {
+            useLaneRouting = true;
+            blockedDirectly = true;
+          } else if (enemyDist > engageDist && !(clearWalk && enemyDist <= 22.0)) {
+            useLaneRouting = true;
+          }
+        } else if (enemyDist > engageDist && !(canSeeTarget && enemyDist <= 16.0)) {
           useLaneRouting = true;
         }
-      } else if ((u.role === 'archer' || u.role === 'mage' || u.role === 'spearman') && enemyDist < desiredRange - 1.5) {
+      } else if (
+        (u.role === 'archer' || u.role === 'mage' || u.role === 'spearman') &&
+        enemyDist < desiredRange - 1.5
+      ) {
         const backX = enemyDist > 0.01 ? -dx / enemyDist : 0;
         const backZ = enemyDist > 0.01 ? -dz / enemyDist : 1;
         moveTargetX = u.x + backX * 4;
@@ -810,7 +1135,7 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
   let moveZ = 0;
   if (moveTargetX !== null && moveTargetZ !== null) {
     if (useLaneRouting) {
-      const wp = steerAlongLane(state, u, moveTargetX, moveTargetZ, isCarrier);
+      const wp = steerAlongLane(state, u, moveTargetX, moveTargetZ, isCarrier, blockedDirectly);
       moveTargetX = wp.x;
       moveTargetZ = wp.z;
     }
@@ -819,9 +1144,53 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
     const mdz = moveTargetZ - u.z;
     const mDist = Math.hypot(mdx, mdz);
     if (mDist > 0.65) {
-      const steered = steerAroundWalls(state, u, mdx / mDist, mdz / mDist);
-      const wx = steered.x;
-      const wz = steered.z;
+      let wx: number;
+      let wz: number;
+      let finalScale = moveScale;
+
+      if (mem && mem.unstickTimer > 0) {
+        mem.unstickTimer -= dt;
+        wx = mem.unstickDirX;
+        wz = mem.unstickDirZ;
+        finalScale = 1.0;
+      } else {
+        const preferredSide: 1 | -1 = mem ? mem.unstickSide : u.id % 2 === 0 ? 1 : -1;
+        const steered = steerAroundWalls(state, u, mdx / mDist, mdz / mDist, isCitadel, preferredSide);
+        wx = steered.x;
+        wz = steered.z;
+
+        // Stuck detection: if trying to walk but making < 0.9 m progress over 0.7 s, commit to an escape slide
+        if (mem) {
+          const moved = Math.hypot(u.x - mem.progressX, u.z - mem.progressZ);
+          const inMeleeDuel = attack && enemyDist <= effectiveRange + 0.6;
+          if (moved >= 0.9 || inMeleeDuel || moveScale < 0.35) {
+            mem.progressX = u.x;
+            mem.progressZ = u.z;
+            mem.stuckTime = 0;
+            if (moved >= 2.2) mem.stuckCount = 0;
+          } else {
+            mem.stuckTime += dt;
+            if (mem.stuckTime >= 0.7) {
+              mem.stuckTime = 0;
+              mem.stuckCount++;
+              mem.unstickSide = mem.unstickSide === 1 ? -1 : 1;
+              const esc = pickUnstickDir(state, u, mdx / mDist, mdz / mDist, isCitadel, mem.unstickSide);
+              mem.unstickDirX = esc.x;
+              mem.unstickDirZ = esc.z;
+              mem.unstickTimer = 0.75;
+              wx = esc.x;
+              wz = esc.z;
+              finalScale = 1.0;
+
+              if (isCitadel && lanes && mem.stuckCount >= 2) {
+                const closest = pickClosestLane(lanes, u.x, u.z);
+                mem.laneId = closest.id;
+                mem.lateralOffset = randRange(-0.45, 0.45);
+              }
+            }
+          }
+        }
+      }
 
       if (!target || (!canSeeTarget && enemyDist > 6)) {
         aimYaw = Math.atan2(-wx, -wz);
@@ -834,9 +1203,15 @@ export function computeBotCommand(u: Unit, state: SimState, dt: number): Command
       const fz = -Math.cos(aimYaw);
       const rx = Math.cos(aimYaw);
       const rz = -Math.sin(aimYaw);
-      moveZ = (wx * fx + wz * fz) * moveScale;
-      moveX = (wx * rx + wz * rz) * moveScale;
+      moveZ = (wx * fx + wz * fz) * finalScale;
+      moveX = (wx * rx + wz * rz) * finalScale;
+    } else if (mem) {
+      mem.stuckTime = 0;
     }
+  } else if (mem) {
+    mem.stuckTime = 0;
+    mem.progressX = u.x;
+    mem.progressZ = u.z;
   }
 
   return {

@@ -5,7 +5,6 @@ import {
   ARCHER_VOLLEY_SLOW_MULT,
   CTF_CARRIER_SPEED_MULT,
   GROUND_RAY_LENGTH,
-  GUARD_MAX,
   GUARD_REGEN_RATE,
   JUMP_IMPULSE,
   KNIGHT_DASH_SPEED,
@@ -19,6 +18,7 @@ import { executeAttack, executeSpecial, getBlockStats, updateKnightDashHits } fr
 import { isCarryingAnyFlag, updateFlagsAndTimer } from './ctf';
 import { emitFeedback } from './helpers';
 import { updateAreaEffects, updateDroppedSpears, updateProjectiles, updateStuckArrows } from './projectiles';
+import { respawnUnit } from './spawn';
 
 export function stepSimulation(state: SimState, playerCmd: Command, dt: number) {
   if (state.matchPhase !== 'playing') return;
@@ -30,50 +30,9 @@ export function stepSimulation(state: SimState, playerCmd: Command, dt: number) 
 
   for (const u of state.units) {
     if (!u.alive) {
-      u.respawnTimer -= dt;
-      if (u.respawnTimer <= 0) {
-        const stats = ROLE_STATS[u.role];
-        const spawnY = state.map.getHeight(u.spawnX, u.spawnZ) + UNIT_FEET_OFFSET + 0.04;
-        u.alive = true;
-        u.hp = stats.maxHp;
-        u.maxHp = stats.maxHp;
-        u.guard = GUARD_MAX;
-        u.guardRegenDelayTimer = 0;
-        u.isBlocking = false;
-        u.stunTimer = 0;
-        u.freezeTimer = 0;
-        u.chillTimer = 0;
-        u.specialCooldown = 0;
-        u.specialMaxCooldown = stats.specialCooldown;
-        u.specialActiveTimer = 0;
-        u.attackSlowTimer = 0;
-        u.hasSpear = true;
-        u.kbTimer = 0;
-        u.dashTimer = 0;
-        u.dashHitIds.clear();
-        u.attackTimer = 0.4;
-        u.swingTimer = 0;
-        u.hitFlashTimer = 0;
-        u.blockFlashTimer = 0;
-        u.regenDelayTimer = 0;
-        u.animState = 'idle';
-        u.speedNorm = 0;
-        u.wasGrounded = true;
-        u.recentDamagers.clear();
-        u.focusTargetId = null;
-        u.focusTimer = 0;
-        u.followPlayer = false;
-        u.escortTimer = 0;
-        u.escortOrbitDir = Math.random() < 0.5 ? 1 : -1;
-        u.escortFlipTimer = 2 + Math.random() * 4;
-        u.escortFlipCooldown = 0;
-        u.x = u.spawnX;
-        u.y = spawnY;
-        u.z = u.spawnZ;
-        u.body.setEnabled(true);
-        u.collider.setEnabled(true);
-        u.body.setTranslation({ x: u.spawnX, y: spawnY, z: u.spawnZ }, true);
-        u.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      u.respawnTimer = Math.max(0, u.respawnTimer - dt);
+      if (u.respawnTimer <= 0 && (!u.isPlayer || !state.manualPlayerRespawn)) {
+        respawnUnit(state, u);
       }
       continue;
     }

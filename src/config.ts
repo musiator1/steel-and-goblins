@@ -1,9 +1,11 @@
-import type { MapOption, MatchConfig, ModeOption, Role, RoleStats } from './types';
+import type { MapId, MapOption, MatchConfig, ModeOption, Role, RoleStats } from './types';
 
 export const FIXED_STEP = 1 / 60;
 export const MAX_FRAME_TIME = 0.05;
 export const JUMP_IMPULSE = 6.5;
 export const RESPAWN_TIME = 3.0;
+export const BOT_RESPAWN_MIN = 6.5; // sekundy
+export const BOT_RESPAWN_MAX = 10.5; // sekundy
 export const ARROW_GRAVITY = 2.4;
 export const ARROW_STUCK_LIFE = 5.5;
 export const ARROW_STUCK_MAX = 24;
@@ -98,8 +100,9 @@ export const MAX_TEAM_SIZE = 20;
 export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   mode: 'ctf',
   mapId: 'courtyard',
-  blueCount: 4,
-  redCount: 4,
+  playerRole: 'knight',
+  blueCount: 8,
+  redCount: 8,
 };
 
 export const MODE_OPTIONS: ModeOption[] = [
@@ -110,8 +113,21 @@ export const MODE_OPTIONS: ModeOption[] = [
 export const MAP_OPTIONS: MapOption[] = [
   { id: 'courtyard', label: 'Forest Valley', available: true },
   { id: 'blackmire', label: 'Blackmire', available: true },
-  { id: 'citadel', label: 'Citadel', available: false, note: 'Soon' },
+  { id: 'citadel', label: 'Royal Citadel', available: true },
 ];
+
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  knight: 'Frontline shield fighter with a stun dash charge.',
+  spearman: 'Long-reach thrust attacks and a heavy thrown spear.',
+  archer: 'Ranged bowman with rapid Volley fire suppression.',
+  mage: 'Explosive arcane bolts and a freezing Frost Orb.',
+};
+
+export const MAP_DESCRIPTIONS: Record<MapId, string> = {
+  courtyard: 'Balanced forest valley between twin castle courtyards.',
+  blackmire: 'Misty swamp basin with flanking paths around the central isle.',
+  citadel: 'Fortified keep arena built for tight close-quarters clashes.',
+};
 
 // AI focus & chaos tuning (unit stats stay identical for player, allies, and enemies)
 export const AI_BOT_ARCHER_SPREAD = 0.08;
