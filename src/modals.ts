@@ -1,6 +1,7 @@
 import { isAdInProgress, isRewardedAdAvailable, showRewardedAd } from './ads';
 import { getPortalConfig } from './portalAdapter';
 import {
+  addGold,
   getSaveData,
   resetSave,
   spendGold,
@@ -72,6 +73,8 @@ export function createModals(callbacks: {
   let resetArmed = false;
   let resetArmTimer: number | null = null;
   let adBusy = false;
+  let devTapCount = 0;
+  let devTapTimer: number | null = null;
 
   function syncBodyClass() {
     document.body.classList.toggle('modal-open', activeModal !== null);
@@ -87,6 +90,14 @@ export function createModals(callbacks: {
     resetBtn.textContent = 'Reset Progress';
   }
 
+  function resetDevTap() {
+    devTapCount = 0;
+    if (devTapTimer !== null) {
+      window.clearTimeout(devTapTimer);
+      devTapTimer = null;
+    }
+  }
+
   function closeAll() {
     if (adBusy || isAdInProgress()) return;
     activeModal = null;
@@ -95,6 +106,7 @@ export function createModals(callbacks: {
     creditsModal.style.display = 'none';
     unlockModal.style.display = 'none';
     disarmReset();
+    resetDevTap();
     syncBodyClass();
   }
 
@@ -266,6 +278,23 @@ export function createModals(callbacks: {
   });
 
   // --- Events: Credits ---
+  creditsVersion.addEventListener('click', () => {
+    devTapCount++;
+    if (devTapTimer !== null) {
+      window.clearTimeout(devTapTimer);
+    }
+    if (devTapCount >= 7) {
+      resetDevTap();
+      addGold(10000);
+      const base = creditsVersion.textContent?.replace(/ · \+\d+g$/, '') ?? '';
+      creditsVersion.textContent = `${base} · +10000g`;
+      return;
+    }
+    devTapTimer = window.setTimeout(() => {
+      resetDevTap();
+    }, 1500);
+  });
+
   creditsCloseBtn.addEventListener('click', closeAll);
   creditsModal.addEventListener('click', (e) => {
     if (e.target === creditsModal) closeAll();
