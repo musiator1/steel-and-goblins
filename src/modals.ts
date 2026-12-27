@@ -43,6 +43,9 @@ export function createModals(callbacks: {
   const volumeSlider = document.getElementById('setting-volume') as HTMLInputElement;
   const volumeVal = document.getElementById('setting-volume-val')!;
   const muteToggleBtn = document.getElementById('setting-mute-btn') as HTMLButtonElement;
+  const musicVolumeSlider = document.getElementById('setting-music-volume') as HTMLInputElement;
+  const musicVolumeVal = document.getElementById('setting-music-volume-val')!;
+  const musicMuteToggleBtn = document.getElementById('setting-music-mute-btn') as HTMLButtonElement;
   const qualityBtns = Array.from(
     document.querySelectorAll<HTMLButtonElement>('#setting-quality .quality-btn')
   );
@@ -118,6 +121,15 @@ export function createModals(callbacks: {
 
     const isOff = s.muted || s.volume <= 0.001;
     muteToggleBtn.textContent = isOff ? 'MUTED' : 'ON';
+    const musicPct = Math.round(s.musicVolume * 100);
+    musicVolumeSlider.value = String(musicPct);
+    musicVolumeVal.textContent = `${musicPct}%`;
+
+    const isMusicOff = s.musicMuted || s.musicVolume <= 0.001;
+    musicMuteToggleBtn.textContent = isMusicOff ? 'MUTED' : 'ON';
+    musicMuteToggleBtn.classList.toggle('is-muted', isMusicOff);
+    musicMuteToggleBtn.setAttribute('aria-pressed', String(isMusicOff));
+    
     muteToggleBtn.classList.toggle('is-muted', isOff);
     muteToggleBtn.setAttribute('aria-pressed', String(isOff));
 
@@ -235,6 +247,24 @@ export function createModals(callbacks: {
       updateSettings({ muted: false, volume: 0.7 });
     } else {
       updateSettings({ muted: !s.muted });
+    }
+  });
+
+  musicVolumeSlider.addEventListener('input', () => {
+  const vol = Number(musicVolumeSlider.value) / 100;
+  const current = getSaveData().settings;
+  updateSettings({
+    musicVolume: vol,
+    musicMuted: vol > 0.001 && current.musicMuted ? false : current.musicMuted,
+    });
+  });
+
+  musicMuteToggleBtn.addEventListener('click', () => {
+    const s = getSaveData().settings;
+    if (s.musicVolume <= 0.001) {
+      updateSettings({ musicMuted: false, musicVolume: 0.7 });
+    } else {
+      updateSettings({ musicMuted: !s.musicMuted });
     }
   });
 

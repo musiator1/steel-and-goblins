@@ -7,6 +7,8 @@ export type GraphicsQuality = 'low' | 'medium' | 'high';
 export interface SaveSettings {
   volume: number;           // 0..1
   muted: boolean;
+  musicVolume: number;      // 0..1
+  musicMuted: boolean;
   graphicsQuality: GraphicsQuality;
   mouseSensitivity: number; // mnożnik 0.4..2.5
   touchSensitivity: number; // mnożnik 0.4..2.5
@@ -81,6 +83,8 @@ function createDefaultSave(muted = false): SaveData {
     settings: {
       volume: 1.0,
       muted,
+      musicVolume: 0.7,
+      musicMuted: false,
       graphicsQuality: detectDefaultQuality(),
       mouseSensitivity: 1.0,
       touchSensitivity: 1.0,
@@ -150,6 +154,8 @@ function sanitizeSave(raw: unknown): SaveData {
     settings: {
       volume: readNumber(s.volume, defaults.settings.volume, 0, 1),
       muted: readBool(s.muted, defaults.settings.muted),
+      musicVolume: readNumber(s.musicVolume, defaults.settings.musicVolume, 0, 1),
+      musicMuted: readBool(s.musicMuted, defaults.settings.musicMuted),
       graphicsQuality: rawQuality,
       mouseSensitivity: readNumber(s.mouseSensitivity, 1.0, 0.4, 2.5),
       touchSensitivity: readNumber(s.touchSensitivity, 1.0, 0.4, 2.5),
@@ -275,6 +281,12 @@ export function updateSettings(patch: Partial<SaveSettings>): SaveSettings {
   const next: SaveSettings = {
     volume: patch.volume !== undefined ? clamp(patch.volume, 0, 1) : state.settings.volume,
     muted: patch.muted !== undefined ? Boolean(patch.muted) : state.settings.muted,
+    musicVolume:
+      patch.musicVolume !== undefined
+        ? clamp(patch.musicVolume, 0, 1)
+        : state.settings.musicVolume,
+    musicMuted:
+      patch.musicMuted !== undefined ? Boolean(patch.musicMuted) : state.settings.musicMuted,
     graphicsQuality:
       patch.graphicsQuality && VALID_QUALITIES.has(patch.graphicsQuality)
         ? patch.graphicsQuality
