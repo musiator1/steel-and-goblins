@@ -543,82 +543,6 @@ canvas {
 #menu-play-btn:hover { background: #1d4ed8; }
 #menu-play-btn:active { background: #1e40af; }
 
-/* Two-column compact menu for phone landscape */
-@media (max-height: 540px) and (orientation: landscape) {
-  #main-menu {
-    justify-content: center;
-    padding: calc(var(--sat) + 8px) calc(var(--sar) + 12px) calc(var(--sab) + 8px) calc(var(--sal) + 12px);
-    background: rgba(12, 14, 18, 0.42);
-  }
-  #menu-panel {
-    width: min(720px, calc(100dvw - var(--sal) - var(--sar) - 24px));
-    max-height: calc(100dvh - var(--sat) - var(--sab) - 16px);
-    padding: 12px 16px 14px;
-  }
-  .menu-header {
-    margin: 0 0 10px;
-    padding-bottom: 7px;
-  }
-  .menu-title {
-    font-size: 15px;
-  }
-  .menu-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-    gap: 16px;
-    align-items: start;
-  }
-  .menu-col-right {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    height: 100%;
-  }
-  .menu-group {
-    margin-bottom: 8px;
-  }
-  .menu-label-row {
-    margin-bottom: 4px;
-  }
-  .mode-btn {
-    padding: 7px 10px;
-  }
-  .map-btn {
-    padding: 5px 4px 6px;
-  }
-  .map-thumb {
-    height: 34px;
-    margin-bottom: 3px;
-  }
-  #menu-classes {
-    gap: 6px;
-  }
-  .role-btn {
-    padding: 6px 8px;
-    gap: 7px;
-  }
-  .role-icon {
-    width: 17px;
-    height: 17px;
-  }
-  .role-name {
-    font-size: 11.5px;
-  }
-  .team-row {
-    margin-bottom: 7px;
-  }
-  .ratio-bar {
-    margin-top: 6px;
-  }
-  #menu-presets {
-    margin-top: 8px;
-  }
-  #menu-play-btn {
-    height: 44px;
-    margin-top: 4px;
-  }
-}
-
 /* Larger touch hit targets inside menu & modals */
 html.is-touch .menu-icon-btn {
   width: 36px;
@@ -2203,4 +2127,462 @@ html.gfx-low .modal-overlay {
 html.is-touch .modal-overlay,
 html.gfx-low .modal-overlay {
   background: rgba(2, 6, 23, 0.84);
+}
+
+/* === Kompaktowe menu główne: dwa boczne panele + otwarta mapa na środku === */
+@media (max-height: 540px) and (orientation: landscape) {
+  #main-menu {
+    justify-content: center;
+    align-items: stretch;
+    padding:
+      calc(var(--sat) + 6px)
+      calc(var(--sar) + 10px)
+      calc(var(--sab) + 6px)
+      calc(var(--sal) + 10px);
+    background: transparent;
+  }
+
+  #menu-panel {
+    display: grid;
+    grid-template-columns:
+      clamp(210px, 31vw, 248px)
+      minmax(0, 1fr)
+      clamp(202px, 29vw, 232px);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px 10px;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    background: transparent;
+    border: none;
+    pointer-events: none;
+  }
+
+  /* Górny pasek rozbity na dwie pigułki w rogach */
+  .menu-header {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border-bottom: none;
+    pointer-events: none;
+  }
+
+  .menu-brand,
+  .menu-topbar-actions {
+    pointer-events: auto;
+    background: rgba(12, 16, 22, 0.66);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+  }
+
+  .menu-brand {
+    align-items: baseline;
+    gap: 6px;
+    padding: 5px 10px;
+  }
+
+  .menu-title {
+    font-size: 14px;
+    line-height: 1.1;
+    letter-spacing: 0.7px;
+    white-space: nowrap;
+  }
+
+  .menu-version {
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+
+  .menu-topbar-actions {
+    gap: 5px;
+    padding: 3px 4px;
+  }
+
+  .menu-gold-pill {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+
+  .menu-icon-btn,
+  html.is-touch .menu-icon-btn {
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
+  }
+
+  .menu-icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Miejsce na pływający przycisk wyciszenia (.mute-btn) na urządzeniach dotykowych */
+  html.is-touch .menu-topbar-actions {
+    padding-right: 37px;
+  }
+
+  html.is-touch body:not(.is-playing) .mute-btn {
+    box-sizing: border-box;
+    top: calc(var(--sat) + 10px);
+    right: calc(var(--sar) + 15px);
+    bottom: auto;
+    left: auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  html.is-touch body:not(.is-playing) .mute-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Boczne panele; środkowa kolumna 1fr odsłania mapę */
+  .menu-grid {
+    display: contents;
+  }
+
+  .menu-col-left,
+  .menu-col-right {
+    grid-row: 2;
+    align-self: center;
+    max-height: 100%;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    pointer-events: auto;
+    box-sizing: border-box;
+    padding: 8px 9px;
+    background: rgba(12, 16, 22, 0.64);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 4px;
+  }
+
+  .menu-col-left {
+    grid-column: 1;
+  }
+
+  .menu-col-right {
+    grid-column: 3;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .menu-group {
+    margin-bottom: 7px;
+  }
+
+  .menu-group:last-child {
+    margin-bottom: 0;
+  }
+
+  .menu-label-row {
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .menu-label {
+    font-size: 9.5px;
+    flex-shrink: 0;
+  }
+
+  .menu-summary {
+    font-size: 9.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mode-btn {
+    padding: 5px 8px;
+  }
+
+  .mode-name {
+    font-size: 11px;
+  }
+
+  /* Mapy (3 w rzędzie) */
+  #menu-maps {
+    gap: 5px;
+  }
+
+  .map-btn {
+    padding: 4px 3px;
+  }
+
+  .map-thumb {
+    height: 26px;
+    margin-bottom: 2px;
+  }
+
+  .map-name {
+    font-size: 9.5px;
+    line-height: 1.1;
+  }
+
+  .lock-badge {
+    top: 2px;
+    right: 2px;
+    padding: 1px 3px;
+    font-size: 8.5px;
+  }
+
+  /* Klasy (2x2) */
+  #menu-classes {
+    gap: 5px;
+  }
+
+  .role-btn {
+    padding: 5px 6px;
+    gap: 5px;
+  }
+
+  .role-icon {
+    width: 15px;
+    height: 15px;
+  }
+
+  .role-name {
+    font-size: 11px;
+  }
+
+  .role-sub {
+    font-size: 8.5px;
+    letter-spacing: 0.1px;
+  }
+
+  /* Drużyny, presety i PLAY */
+  .team-row {
+    margin-bottom: 5px;
+  }
+
+  .team-row-top {
+    gap: 4px;
+    margin-bottom: 2px;
+  }
+
+  .team-tag {
+    gap: 4px;
+    font-size: 11px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .team-sub {
+    font-size: 9.5px;
+  }
+
+  .step-btn,
+  html.is-touch .step-btn {
+    width: 26px;
+    height: 24px;
+    font-size: 15px;
+  }
+
+  .step-val,
+  html.is-touch .step-val {
+    min-width: 24px;
+    line-height: 24px;
+    font-size: 11.5px;
+  }
+
+  html.is-touch .team-slider {
+    height: 16px;
+    margin: 0;
+  }
+
+  html.is-touch .team-slider::-webkit-slider-runnable-track {
+    height: 4px;
+  }
+
+  html.is-touch .team-slider::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+  }
+
+  html.is-touch .team-slider::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+  }
+
+  .ratio-bar {
+    height: 3px;
+    margin-top: 4px;
+  }
+
+  #menu-presets {
+    gap: 3px;
+    margin-top: 6px;
+  }
+
+  .preset-group {
+    gap: 3px;
+  }
+
+  .preset-btn,
+  html.is-touch .preset-btn {
+    min-height: 24px;
+    padding: 2px 5px;
+    font-size: 9.5px;
+  }
+
+  #menu-play-btn {
+    height: 36px;
+    margin-top: 2px;
+    font-size: 12.5px;
+  }
+}
+
+/* Tryb bez fullscreena w przeglądarce (~210–250 px wysokości roboczej) */
+@media (max-height: 300px) and (orientation: landscape) {
+  #main-menu {
+    padding:
+      calc(var(--sat) + 4px)
+      calc(var(--sar) + 8px)
+      calc(var(--sab) + 4px)
+      calc(var(--sal) + 8px);
+  }
+
+  #menu-panel {
+    gap: 4px 10px;
+  }
+
+  .menu-brand {
+    padding: 3px 8px;
+  }
+
+  .menu-title {
+    font-size: 12.5px;
+  }
+
+  .menu-version {
+    font-size: 9px;
+  }
+
+  .menu-topbar-actions {
+    gap: 4px;
+    padding: 2px 3px;
+  }
+
+  .menu-gold-pill {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .menu-icon-btn,
+  html.is-touch .menu-icon-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .menu-icon-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  html.is-touch .menu-topbar-actions {
+    padding-right: 31px;
+  }
+
+  html.is-touch body:not(.is-playing) .mute-btn {
+    top: calc(var(--sat) + 7px);
+    right: calc(var(--sar) + 12px);
+    width: 24px;
+    height: 24px;
+  }
+
+  html.is-touch body:not(.is-playing) .mute-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .menu-col-left,
+  .menu-col-right {
+    padding: 6px 8px;
+  }
+
+  .menu-group {
+    margin-bottom: 5px;
+  }
+
+  .menu-label-row {
+    margin-bottom: 2px;
+  }
+
+  .map-btn {
+    padding: 3px 2px;
+  }
+
+  .map-thumb {
+    height: 18px;
+    margin-bottom: 2px;
+  }
+
+  .map-name {
+    font-size: 8.8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .role-btn {
+    padding: 3px 5px;
+  }
+
+  .role-name {
+    font-size: 10.5px;
+  }
+
+  .role-sub {
+    font-size: 8px;
+  }
+
+  .team-row {
+    margin-bottom: 3px;
+  }
+
+  .team-row-top {
+    margin-bottom: 0;
+  }
+
+  /* Przy ~220 px wysokości chowamy same suwaki — zostają przyciski +/- i presety */
+  .team-slider,
+  html.is-touch .team-slider {
+    display: none;
+  }
+
+  .ratio-bar {
+    margin-top: 3px;
+  }
+
+  #menu-presets {
+    margin-top: 4px;
+  }
+
+  .preset-btn,
+  html.is-touch .preset-btn {
+    min-height: 22px;
+    padding: 2px 4px;
+    font-size: 9px;
+  }
+
+  #menu-play-btn {
+    height: 30px;
+    margin-top: 0;
+    font-size: 11.5px;
+  }
 }

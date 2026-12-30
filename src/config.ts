@@ -49,8 +49,8 @@ export const FIST_COOLDOWN = 0.42;
 export const FIST_GUARD_DAMAGE = 8;
 export const FIST_BLOCK_REDUCTION = 0.20;
 export const FIST_BLOCK_SPEED_MULT = 0.75;
-export const SPEAR_THROW_SPEED = 30;
-export const SPEAR_THROW_LIFE = 0.85; // ~25 m max flight
+export const SPEAR_THROW_SPEED = 35;
+export const SPEAR_THROW_LIFE = 1.2; // ~25 m max flight
 export const SPEAR_THROW_DAMAGE = 70;
 export const SPEAR_THROW_GUARD_DAMAGE = 45;
 export const SPEAR_THROW_KNOCKBACK = 11.0;
@@ -246,5 +246,5 @@ export const BOT_WAVE_MIN_WAIT = 3.0;        // min. czas po śmierci; poniżej 
 export const BOT_WAVE_FLAG_AWAY_RATE = 0.78; // spowolnienie zegara fali obrońców (~11.5 s zamiast 9 s)
 
 // Zryw prędkości po podniesieniu flagi
-export const CTF_PICKUP_SPEED_MULT = 1.20;
-export const CTF_PICKUP_SPEED_DURATION = 2.0;
+export const CTF_PICKUP_SPEED_MULT = 1.3;
+export const CTF_PICKUP_SPEED_DURATION = 2.2;
