@@ -3,6 +3,7 @@ import {
   CTF_PICKUP_RADIUS,
   CTF_SCORE_LIMIT,
   CTF_SCORE_RADIUS,
+  CTF_PICKUP_SPEED_DURATION,
 } from '../config';
 import type { MapData } from '../maps/types';
 import type { GameFlag, SimState, Team, Unit } from '../types';
@@ -73,6 +74,7 @@ export function dropCarriedFlags(state: SimState, unit: Unit) {
       flag.z = clampZ(state, unit.z);
       flag.y = state.map.getHeight(flag.x, flag.z);
       flag.returnTimer = CTF_AUTO_RETURN_TIME;
+      unit.carrierSpeedBoostTimer = 0;
       emitFeedback(state, {
         kind: 'flag_drop',
         x: flag.x,
@@ -134,6 +136,7 @@ export function updateFlagsAndTimer(state: SimState, dt: number) {
       const distHome = Math.hypot(carrier.x - carrierOwnFlag.homeX, carrier.z - carrierOwnFlag.homeZ);
       if (distHome <= CTF_SCORE_RADIUS) {
         carrier.flags++;
+        carrier.carrierSpeedBoostTimer = 0;
         if (carrier.team === 'blue') state.blueFlags++;
         else state.redFlags++;
 
@@ -200,6 +203,10 @@ export function updateFlagsAndTimer(state: SimState, dt: number) {
         flag.status = 'carried';
         flag.carrierId = toucher.id;
         flag.returnTimer = 0;
+        toucher.carrierSpeedBoostTimer = Math.max(
+          toucher.carrierSpeedBoostTimer,
+          CTF_PICKUP_SPEED_DURATION
+        );
         emitFeedback(state, {
           kind: 'flag_pickup',
           x: flag.x,
@@ -226,6 +233,10 @@ export function updateFlagsAndTimer(state: SimState, dt: number) {
 
     flag.status = 'carried';
     flag.carrierId = picker.id;
+    picker.carrierSpeedBoostTimer = Math.max(
+      picker.carrierSpeedBoostTimer,
+      CTF_PICKUP_SPEED_DURATION
+    );
     emitFeedback(state, {
       kind: 'flag_pickup',
       x: flag.x,

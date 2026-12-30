@@ -9,6 +9,7 @@ import {
   UNIT_FEET_OFFSET,
   UNIT_HALF_HEIGHT,
   UNIT_RADIUS,
+  BOT_WAVE_INTERVAL,
 } from '../config';
 import type { MapData } from '../maps/types';
 import type { MatchConfig, Role, SimState, Unit, UnitSpawnDef } from '../types';
@@ -167,6 +168,7 @@ function createUnit(state: SimState, def: UnitSpawnDef): Unit {
     specialMaxCooldown: stats.specialCooldown,
     specialActiveTimer: 0,
     attackSlowTimer: 0,
+    carrierSpeedBoostTimer: 0,
     hasSpear: true,
     x: def.x,
     y: spawnY,
@@ -302,6 +304,8 @@ export async function createSimulation(
     hitStopTimer: 0,
     killNotice: null,
     simTime: 0,
+    blueWaveTimer: BOT_WAVE_INTERVAL,
+    redWaveTimer: BOT_WAVE_INTERVAL,
     manualPlayerRespawn: false,
   };
 
@@ -340,6 +344,8 @@ export function applyMatchConfig(state: SimState, config: MatchConfig) {
   state.hitStopTimer = 0;
   state.killNotice = null;
   state.simTime = 0;
+  state.blueWaveTimer = BOT_WAVE_INTERVAL;
+  state.redWaveTimer = BOT_WAVE_INTERVAL;
 
   for (const flag of state.flags) {
     returnFlagHome(state.map, flag);
@@ -386,6 +392,7 @@ export function respawnUnit(state: SimState, u: Unit): boolean {
   u.specialMaxCooldown = stats.specialCooldown;
   u.specialActiveTimer = 0;
   u.attackSlowTimer = 0;
+  u.carrierSpeedBoostTimer = 0;
   u.hasSpear = true;
   u.kbTimer = 0;
   u.dashTimer = 0;

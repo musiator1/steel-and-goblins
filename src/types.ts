@@ -106,6 +106,7 @@ export interface Unit {
   specialMaxCooldown: number;
   specialActiveTimer: number;
   attackSlowTimer: number;
+  carrierSpeedBoostTimer: number;
   hasSpear: boolean;
   x: number;
   y: number;
@@ -256,6 +257,8 @@ export interface SimState {
   events: HudEvent[];
   killNotice: KillNotice | null;
   simTime: number;
+  blueWaveTimer: number;
+  redWaveTimer: number;
   feedbackEvents: FeedbackEvent[];
   hitStopTimer: number;
   manualPlayerRespawn: boolean;

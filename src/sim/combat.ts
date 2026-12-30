@@ -43,8 +43,9 @@ import {
   MAGIC_BOLT_GRAVITY,
   PLAYER_REGEN_DELAY,
   RESPAWN_TIME,
-  BOT_RESPAWN_MIN,
-  BOT_RESPAWN_MAX,
+  ARROW_RADIUS,
+  BOT_WAVE_MIN_WAIT, 
+  SPEAR_THROW_RADIUS,
   ROLE_STATS,
   SPEAR_GRAVITY,
   SPEAR_THRUST_HALF_WIDTH,
@@ -256,12 +257,9 @@ export function damageUnit(state: SimState, target: Unit, opts: DamageOptions) {
     target.chillTimer = 0;
     target.dashTimer = 0;
     target.deaths++;
-    if (target.isPlayer) {
-      target.respawnTimer = RESPAWN_TIME;
-    } else {
-      target.respawnTimer =
-        BOT_RESPAWN_MIN + Math.random() * (BOT_RESPAWN_MAX - BOT_RESPAWN_MIN);
-    }
+    target.attackSlowTimer = 0; // opcjonalnie; najważniejsze poniżej:
+    target.carrierSpeedBoostTimer = 0;
+    target.respawnTimer = target.isPlayer ? RESPAWN_TIME : BOT_WAVE_MIN_WAIT;
     target.collider.setEnabled(false);
     target.body.setEnabled(false);
 
@@ -366,7 +364,7 @@ export function executeSpecial(state: SimState, u: Unit, cmd: Command) {
       SPEAR_THROW_DAMAGE,
       SPEAR_THROW_GUARD_DAMAGE,
       SPEAR_THROW_KNOCKBACK,
-      0.18,
+      SPEAR_THROW_RADIUS,
       SPEAR_GRAVITY,
       SPEAR_THROW_LIFE,
       0
@@ -448,7 +446,7 @@ export function executeAttack(state: SimState, u: Unit, cmd: Command) {
       stats.attackDamage,
       stats.guardHitDamage,
       3.5,
-      0.06,
+      ARROW_RADIUS,
       ARROW_GRAVITY,
       2.5,
       0

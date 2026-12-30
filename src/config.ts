@@ -6,7 +6,9 @@ export const JUMP_IMPULSE = 6.5;
 export const RESPAWN_TIME = 3.0;
 export const BOT_RESPAWN_MIN = 6.5; // sekundy
 export const BOT_RESPAWN_MAX = 10.5; // sekundy
-export const ARROW_GRAVITY = 2.4;
+export const ARROW_GRAVITY = 2.0;
+export const ARROW_RADIUS = 0.13;
+export const SPEAR_THROW_RADIUS = 0.23;
 export const ARROW_STUCK_LIFE = 5.5;
 export const ARROW_STUCK_MAX = 24;
 export const MAGIC_BOLT_GRAVITY = 0.6;
@@ -56,8 +58,8 @@ export const SPEAR_PICKUP_RADIUS = 1.85;
 export const SPEAR_PICKUP_DELAY = 0.25;
 export const SPEAR_AUTO_RETURN_TIME = 5.0;
 
-export const ARCHER_SHOT_SLOW_MULT = 0.55;
-export const ARCHER_SHOT_SLOW_DURATION = 0.40;
+export const ARCHER_SHOT_SLOW_MULT = 0.65;
+export const ARCHER_SHOT_SLOW_DURATION = 0.32;
 export const ARCHER_VOLLEY_DURATION = 3.0;
 export const ARCHER_VOLLEY_COOLDOWN = 0.34;
 export const ARCHER_VOLLEY_SLOW_MULT = 0.70;
@@ -198,7 +200,7 @@ export const ROLE_STATS: Record<Role, RoleStats> = {
     specialCooldown: 0.6, // real cost is retrieving or waiting 5s for the spear
     guardHitDamage: 18,
   },
-  archer: {
+archer: {
     label: 'Archer',
     specialLabel: 'VOLLEY',
     maxHp: 80,
@@ -207,11 +209,11 @@ export const ROLE_STATS: Record<Role, RoleStats> = {
     attackDamage: 20,
     attackCooldown: 0.72,
     preferredRange: 15,
-    projectileSpeed: 32,
+    projectileSpeed: 38,
     blockReduction: 0.25,
     blockSpeedMult: 0.70,
     specialCooldown: 11.0,
-    guardHitDamage: 10,
+    guardHitDamage: 14,
   },
   mage: {
     label: 'Mage',
@@ -237,3 +239,12 @@ export const HITSTOP_HEAVY = 0.045;
 export const HITSTOP_BREAK = 0.05;
 export const BASE_FOV = 65;
 export const DASH_FOV = 71.5;
+
+// Respawny falowe botów (gracz zostaje na RESPAWN_TIME = 3.0)
+export const BOT_WAVE_INTERVAL = 9.0;        // sekundy między falami drużyny
+export const BOT_WAVE_MIN_WAIT = 3.0;        // min. czas po śmierci; poniżej czeka na następną falę
+export const BOT_WAVE_FLAG_AWAY_RATE = 0.78; // spowolnienie zegara fali obrońców (~11.5 s zamiast 9 s)
+
+// Zryw prędkości po podniesieniu flagi
+export const CTF_PICKUP_SPEED_MULT = 1.20;
+export const CTF_PICKUP_SPEED_DURATION = 2.0;

@@ -12,10 +12,13 @@ import {
   PLAYER_REGEN_RATE,
   ROLE_STATS,
   UNIT_FEET_OFFSET,
+  BOT_WAVE_FLAG_AWAY_RATE,
+  BOT_WAVE_INTERVAL,
+  CTF_PICKUP_SPEED_MULT,
 } from '../config';
 import type { AnimState, Command, SimState } from '../types';
 import { executeAttack, executeSpecial, getBlockStats, updateKnightDashHits } from './combat';
-import { isCarryingAnyFlag, updateFlagsAndTimer } from './ctf';
+import { getFlag, isCarryingAnyFlag, updateFlagsAndTimer } from './ctf';
 import { emitFeedback } from './helpers';
 import { updateAreaEffects, updateDroppedSpears, updateProjectiles, updateStuckArrows } from './projectiles';
 import { respawnUnit } from './spawn';
@@ -31,7 +34,7 @@ export function stepSimulation(state: SimState, playerCmd: Command, dt: number) 
   for (const u of state.units) {
     if (!u.alive) {
       u.respawnTimer = Math.max(0, u.respawnTimer - dt);
-      if (u.respawnTimer <= 0 && (!u.isPlayer || !state.manualPlayerRespawn)) {
+      if (u.isPlayer && u.respawnTimer <= 0 && !state.manualPlayerRespawn) {
         respawnUnit(state, u);
       }
       continue;
@@ -47,6 +50,9 @@ export function stepSimulation(state: SimState, playerCmd: Command, dt: number) 
     if (u.specialCooldown > 0) u.specialCooldown = Math.max(0, u.specialCooldown - dt);
     if (u.specialActiveTimer > 0) u.specialActiveTimer = Math.max(0, u.specialActiveTimer - dt);
     if (u.attackSlowTimer > 0) u.attackSlowTimer = Math.max(0, u.attackSlowTimer - dt);
+    if (u.carrierSpeedBoostTimer > 0) {
+      u.carrierSpeedBoostTimer = Math.max(0, u.carrierSpeedBoostTimer - dt);
+    }
 
     if (u.guardRegenDelayTimer > 0) {
       u.guardRegenDelayTimer = Math.max(0, u.guardRegenDelayTimer - dt);
@@ -120,7 +126,10 @@ export function stepSimulation(state: SimState, playerCmd: Command, dt: number) 
         }
 
         let speed = stats.speed;
-        if (isCarryingAnyFlag(state, u.id)) speed *= CTF_CARRIER_SPEED_MULT;
+        if (isCarryingAnyFlag(state, u.id)) {
+           speed *= CTF_CARRIER_SPEED_MULT;
+           if (u.carrierSpeedBoostTimer > 0) speed *= CTF_PICKUP_SPEED_MULT;
+        }
         if (u.isBlocking) speed *= getBlockStats(u).speedMult;
         if (u.chillTimer > 0) speed *= MAGE_FROST_CHILL_SPEED_MULT;
         if (grounded) {
@@ -204,4 +213,27 @@ export function stepSimulation(state: SimState, playerCmd: Command, dt: number) 
   updateStuckArrows(state, dt);
   updateAreaEffects(state, dt);
   updateFlagsAndTimer(state, dt);
+
+  const blueRate = getFlag(state, 'blue').status === 'home' ? 1.0 : BOT_WAVE_FLAG_AWAY_RATE;
+  const redRate = getFlag(state, 'red').status === 'home' ? 1.0 : BOT_WAVE_FLAG_AWAY_RATE;
+  state.blueWaveTimer -= dt * blueRate;
+  state.redWaveTimer -= dt * redRate;
+
+  if (state.blueWaveTimer <= 0) {
+    state.blueWaveTimer = BOT_WAVE_INTERVAL;
+    for (const u of state.units) {
+      if (!u.alive && !u.isPlayer && u.team === 'blue' && u.respawnTimer <= 0) {
+        respawnUnit(state, u);
+      }
+    }
+  }
+  
+  if (state.redWaveTimer <= 0) {
+    state.redWaveTimer = BOT_WAVE_INTERVAL;
+    for (const u of state.units) {
+      if (!u.alive && !u.isPlayer && u.team === 'red' && u.respawnTimer <= 0) {
+        respawnUnit(state, u);
+      }
+    }
+  }
 }
