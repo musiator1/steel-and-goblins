@@ -246,5 +246,5 @@ export const BOT_WAVE_MIN_WAIT = 3.0;        // min. czas po śmierci; poniżej 
 export const BOT_WAVE_FLAG_AWAY_RATE = 0.78; // spowolnienie zegara fali obrońców (~11.5 s zamiast 9 s)
 
 // Zryw prędkości po podniesieniu flagi
-export const CTF_PICKUP_SPEED_MULT = 1.3;
-export const CTF_PICKUP_SPEED_DURATION = 2.2;
+export const CTF_PICKUP_SPEED_MULT = 1.5;
+export const CTF_PICKUP_SPEED_DURATION = 2.5;
