@@ -1,16 +1,21 @@
-import type { Vec3 } from '../../types';
+import type { Team, Vec3 } from '../../types';
 import type {
+  BallistaDef,
   BoulderProp,
   BoxBlock,
+  CatapultDef,
   CylinderBlock,
+  ExplosiveBarrelDef,
+  LadderDef,
   MapAtmosphere,
   MapData,
   MapMarkers,
   SwampZone,
-  TerrainBuffers,
   TreeProp,
   WaterHazard,
 } from '../types';
+import { clamp01, createSeededRng, distToSegment, lerp, smoothstep } from '../shared/math';
+import { buildTerrainBuffers } from '../shared/terrain';
 
 export const BLACKMIRE_SEED = 20261227;
 
@@ -29,6 +34,10 @@ const BLUE_RIGHT_Z = BLUE_FWD_X;
 export const TENT_DECK_Y = 0.74;
 export const CAMP_FLOOR_Y = 0.72;
 export const FORT_HEIGHT = 1.65;
+
+const WATCHTOWER_W = 4.8;
+const WATCHTOWER_D = 4.8;
+const WATCHTOWER_BALLISTA_FWD = 0.55;
 
 export interface ElevatedLink {
   ax: number;
@@ -53,6 +62,12 @@ export interface IslandDef {
 export const SHRINE_ISLETS: IslandDef[] = [
   { x: -25, z: -19, radius: 5.8, height: 0.62, blend: 4.0 },
   { x: 25, z: 19, radius: 5.8, height: 0.62, blend: 4.0 },
+];
+
+// Dry mossy islets anchoring the two neutral ruined watchtowers along the outer lagoon flanks
+export const WATCHTOWER_ISLETS: IslandDef[] = [
+  { x: -38.5, z: -9.0, radius: 3.6, height: 0.45, blend: 2.3 },
+  { x: 38.5, z: 9.0, radius: 3.6, height: 0.45, blend: 2.3 },
 ];
 
 // Tall overgrown bluff islands placed strictly off the main lanes to BLOCK
@@ -158,34 +173,6 @@ export const BLACKMIRE_ATMOSPHERE: MapAtmosphere = {
   sunPosition: { x: -56, y: 52, z: 40 },
 };
 
-export function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-export function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-}
-
-export function hash2D(x: number, z: number): number {
-  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
-
-export function createSeededRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function segmentDistAndT(
   px: number,
   pz: number,
@@ -216,7 +203,7 @@ function applyLinkHeight(h: number, x: number, z: number, links: ElevatedLink[])
 function minDistToLinks(x: number, z: number, links: ElevatedLink[]): number {
   let best = Infinity;
   for (const l of links) {
-    const [d] = segmentDistAndT(x, z, l.ax, l.az, l.bx, l.bz);
+    const d = distToSegment(x, z, l.ax, l.az, l.bx, l.bz);
     if (d < best) best = d;
   }
   return best;
@@ -255,6 +242,13 @@ export function getBlackmireHeight(x: number, z: number): number {
     const d = Math.hypot(x - isl.x, z - isl.z);
     const m = 1 - smoothstep(isl.radius, isl.radius + (isl.blend ?? 4.0), d);
     h = Math.max(h, lerp(-0.58, isl.height, m));
+  }
+
+  // Ruined outer-lagoon watchtower islets (flat dry stone floor bordering the ridges)
+  for (const wt of WATCHTOWER_ISLETS) {
+    const d = Math.hypot(x - wt.x, z - wt.z);
+    const m = 1 - smoothstep(wt.radius, wt.radius + (wt.blend ?? 2.3), d);
+    h = Math.max(h, lerp(-0.58, wt.height, m));
   }
 
   // Sightline-blocking cypress rock bluffs
@@ -299,6 +293,9 @@ function isClearForProp(x: number, z: number, extraPad = 0): boolean {
   for (const isl of SHRINE_ISLETS) {
     if (Math.hypot(x - isl.x, z - isl.z) < isl.radius + 2.2 + extraPad) return false;
   }
+  for (const wt of WATCHTOWER_ISLETS) {
+    if (Math.hypot(x - wt.x, z - wt.z) < wt.radius + 2.4 + extraPad) return false;
+  }
   for (const bl of BLUFF_ISLANDS) {
     if (Math.hypot(x - bl.x, z - bl.z) < bl.radius + 2.8 + extraPad) return false;
   }
@@ -309,52 +306,9 @@ function isClearForProp(x: number, z: number, extraPad = 0): boolean {
   if (minDistToLinks(x, z, BOARDWALK_LINKS) < 4.8 + extraPad) return false;
   if (minDistToLinks(x, z, RIDGE_LINKS) < 5.2 + extraPad) return false;
   for (const [ax, az, bx, bz] of MARCH_SEGMENTS) {
-    const [d] = segmentDistAndT(x, z, ax, az, bx, bz);
-    if (d < 6.4 + extraPad) return false;
+    if (distToSegment(x, z, ax, az, bx, bz) < 6.4 + extraPad) return false;
   }
   return true;
-}
-
-function buildTerrainBuffers(width = 172, depth = 180, segsX = 88, segsZ = 92): TerrainBuffers {
-  const cols = segsX + 1;
-  const rows = segsZ + 1;
-  const positions = new Float32Array(cols * rows * 3);
-  const uvs = new Float32Array(cols * rows * 2);
-  const indices = new Uint32Array(segsX * segsZ * 6);
-
-  for (let iz = 0; iz <= segsZ; iz++) {
-    const v = iz / segsZ;
-    const z = (v - 0.5) * depth;
-    for (let ix = 0; ix <= segsX; ix++) {
-      const u = ix / segsX;
-      const x = (u - 0.5) * width;
-      const y = getBlackmireHeight(x, z);
-      const idx = iz * cols + ix;
-      positions[idx * 3] = x;
-      positions[idx * 3 + 1] = y;
-      positions[idx * 3 + 2] = z;
-      uvs[idx * 2] = u * 18;
-      uvs[idx * 2 + 1] = v * 19;
-    }
-  }
-
-  let ptr = 0;
-  for (let iz = 0; iz < segsZ; iz++) {
-    for (let ix = 0; ix < segsX; ix++) {
-      const a = iz * cols + ix;
-      const b = a + 1;
-      const c = a + cols;
-      const d = c + 1;
-      indices[ptr++] = a;
-      indices[ptr++] = c;
-      indices[ptr++] = b;
-      indices[ptr++] = b;
-      indices[ptr++] = c;
-      indices[ptr++] = d;
-    }
-  }
-
-  return { positions, uvs, indices, width, depth, segsX, segsZ };
 }
 
 export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
@@ -363,6 +317,10 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
   const cylinders: CylinderBlock[] = [];
   const trees: TreeProp[] = [];
   const boulders: BoulderProp[] = [];
+  const ladders: LadderDef[] = [];
+  const catapults: CatapultDef[] = [];
+  const ballistas: BallistaDef[] = [];
+  const explosiveBarrels: ExplosiveBarrelDef[] = [];
 
   const addBox = (
     cx: number,
@@ -389,6 +347,103 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
     });
   };
 
+  const getLadderBottomY = (x: number, z: number, normalX: number, normalZ: number): number =>
+    Math.min(
+      getBlackmireHeight(x, z),
+      getBlackmireHeight(x + normalX * 0.65, z + normalZ * 0.65)
+    );
+
+  // Builds an octagonal stone watchtower ruin with a flush rear ladder climbing directly behind its ballista.
+  const addWatchtowerRuin = (
+    cx: number,
+    cz: number,
+    fwdX: number,
+    fwdZ: number,
+    topY: number,
+    yawHalfArc: number,
+    team?: Team
+  ) => {
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    const halfW = WATCHTOWER_W * 0.5;
+    const halfD = WATCHTOWER_D * 0.5;
+
+    const minGround = Math.min(
+      getBlackmireHeight(cx, cz),
+      getBlackmireHeight(cx - fwdX * halfD - rightX * halfW, cz - fwdZ * halfD - rightZ * halfW),
+      getBlackmireHeight(cx - fwdX * halfD + rightX * halfW, cz - fwdZ * halfD + rightZ * halfW),
+      getBlackmireHeight(cx + fwdX * halfD - rightX * halfW, cz + fwdZ * halfD - rightZ * halfW),
+      getBlackmireHeight(cx + fwdX * halfD + rightX * halfW, cz + fwdZ * halfD + rightZ * halfW)
+    );
+    const bottomY = minGround - 0.8;
+    const sy = topY - bottomY;
+
+    boxes.push({
+      cx,
+      cy: bottomY + sy * 0.5,
+      cz,
+      sx: WATCHTOWER_W,
+      sy,
+      sz: WATCHTOWER_D,
+      rotY: Math.atan2(fwdX, fwdZ),
+      kind: 'ruin',
+      style: 'watch_platform',
+      team,
+    });
+
+    // Rear ladder facing opposite the fire arc; exitForward lands 2.0 m behind the ballista center
+    const normalX = -fwdX;
+    const normalZ = -fwdZ;
+    const ladderX = cx + normalX * halfD;
+    const ladderZ = cz + normalZ * halfD;
+    ladders.push({
+      x: ladderX,
+      z: ladderZ,
+      bottomY: getLadderBottomY(ladderX, ladderZ, normalX, normalZ),
+      topY,
+      normalX,
+      normalZ,
+      halfWidth: 0.75,
+      reach: 1.2,
+      exitForward: 0.95,
+    });
+
+    // Ballista positioned forward so the operator's seat arc stays cleanly inside the parapet deck
+    ballistas.push({
+      team,
+      x: cx + fwdX * WATCHTOWER_BALLISTA_FWD,
+      y: topY,
+      z: cz + fwdZ * WATCHTOWER_BALLISTA_FWD,
+      baseYaw: Math.atan2(-fwdX, -fwdZ),
+      yawHalfArc,
+    });
+  };
+
+  const addCatapult = (
+    team: Team,
+    x: number,
+    z: number,
+    landingX: number,
+    landingZ: number,
+    arcHeight = 14.0
+  ) => {
+    const y = getBlackmireHeight(x, z);
+    const landingY = getBlackmireHeight(landingX, landingZ);
+    catapults.push({
+      team,
+      x,
+      y,
+      z,
+      facingYaw: Math.atan2(-(landingX - x), -(landingZ - z)),
+      landing: { x: landingX, y: landingY, z: landingZ },
+      arcHeight,
+    });
+  };
+
+  const addBarrel = (x: number, z: number, y = getBlackmireHeight(x, z)) => {
+    explosiveBarrels.push({ x, y, z });
+  };
+
   // --- Arena perimeter boundary slabs (tucked into rocky canyon walls) ---
   boxes.push(
     { cx: 0, cy: 3.8, cz: -70.5, sx: 132, sy: 9.2, sz: 2.5, kind: 'wall' },
@@ -400,7 +455,10 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
   // --- Diagonal 180°-Symmetric Open Bayou Forts + Barbican Shield Walls ---
   for (const team of ['blue', 'red'] as const) {
     const sign = team === 'blue' ? 1 : -1;
-    const faceRotY = Math.atan2(BLUE_FWD_X * sign, BLUE_FWD_Z * sign);
+    const fwdX = BLUE_FWD_X * sign;
+    const fwdZ = BLUE_FWD_Z * sign;
+    const faceRotY = Math.atan2(fwdX, fwdZ);
+    const daisPos = fromBase(team, 0, 0);
 
     // Keep hall framing back of base
     const keepPos = fromBase(team, 0, -11.0);
@@ -451,7 +509,6 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
     }
 
     // King / Flag Dais (non-collidable so units glide straight onto it, matching courtyard)
-    const daisPos = fromBase(team, 0, 0);
     const daisGy = getBlackmireHeight(daisPos.x, daisPos.z);
     cylinders.push({
       cx: daisPos.x,
@@ -463,6 +520,31 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
       collidable: false,
       team,
     });
+
+    // Raised fort watchtower (deck y = 7.85 clears barbican merlons at 5.87 & wing walls at 6.20)
+    const towerPos = fromBase(team, 7.0, 4.8);
+    addWatchtowerRuin(towerPos.x, towerPos.z, fwdX, fwdZ, FORT_HEIGHT + 6.2, 1.2, team);
+
+    // Base catapult clear of the r=-7.8 bypass lane, arcs well over ENTRY_GATES onto the goblin ring
+    const catapultPos = fromBase(team, -7.8, 4.2);
+    addCatapult(team, catapultPos.x, catapultPos.z, -4.0 * sign, 5.0 * sign, 14.0);
+
+    // Explosive barrel guarding the east corner outside the barbican (clear of bot bypass & spawns)
+    const barbBarrelPos = fromBase(team, 5.4, 12.5);
+    addBarrel(barbBarrelPos.x, barbBarrelPos.z);
+  }
+
+  // --- Neutral ruined watchtowers shifted out toward the outer lagoon flanks beside the high ridges ---
+  for (const wt of WATCHTOWER_ISLETS) {
+    const dist = Math.hypot(wt.x, wt.z);
+    addWatchtowerRuin(
+      wt.x,
+      wt.z,
+      -wt.x / dist,
+      -wt.z / dist,
+      CAMP_FLOOR_Y + 4.0,
+      1.2
+    );
   }
 
   // --- Central Goblin Village Capture Ring (open empty arena for AoE & King Duel!) ---
@@ -475,6 +557,14 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
     kind: 'capture_ring',
     collidable: false,
   });
+
+  // Ring-edge explosive barrels sitting flush on the capture ring disc (clear of campfires & deco props)
+  addBarrel(-8.8, -4.2, CAMP_FLOOR_Y + 0.12);
+  addBarrel(8.8, 4.2, CAMP_FLOOR_Y + 0.12);
+
+  // Shrine islet explosive barrels sitting flush on the stone pads (clear of all 3 boardwalk approaches)
+  addBarrel(-25.4, -15.0, SHRINE_ISLETS[0].height + 0.09);
+  addBarrel(25.4, 15.0, SHRINE_ISLETS[1].height + 0.09);
 
   // --- Four Swamp Goblin Stilt-Tents framing the clearing rim ---
   for (const t of CAMP_TENTS) {
@@ -643,11 +733,22 @@ export function generateBlackmireMap(seed = BLACKMIRE_SEED): MapData {
   return {
     id: 'blackmire',
     seed,
-    terrain: buildTerrainBuffers(),
+    terrain: buildTerrainBuffers(getBlackmireHeight, {
+      width: 172,
+      depth: 180,
+      segsX: 88,
+      segsZ: 92,
+      uvScaleX: 18,
+      uvScaleY: 19,
+    }),
     boxes,
     cylinders,
     trees,
     boulders,
+    ladders,
+    catapults,
+    ballistas,
+    explosiveBarrels,
     swamps: BLACKMIRE_SWAMPS,
     waterHazard: BLACKMIRE_WATER,
     atmosphere: BLACKMIRE_ATMOSPHERE,

@@ -12,6 +12,7 @@ export interface InputController {
   isAttacking: () => boolean;
   isBlocking: () => boolean;
   isSpecialPressed: () => boolean;
+  isInteractPressed: () => boolean;
   isScoreboardOpen: () => boolean;
   consumeActionBuffers: () => void;
   updateCameraKeys: (dt: number) => void;
@@ -76,6 +77,7 @@ export function createInput(callbacks: {
   let attackBuffer = false;
   let jumpBuffer = false;
   let specialBuffer = false;
+  let interactBuffer = false;
   let scoreboardOpen = false;
 
   const initialSettings = getSaveData().settings;
@@ -108,6 +110,7 @@ export function createInput(callbacks: {
   const btnBlock = document.getElementById('btn-block');
   const btnJump = document.getElementById('btn-jump');
   const btnSpecial = document.getElementById('btn-special');
+  const btnInteract = document.getElementById('btn-interact');
 
   const btnPauseTouch = document.getElementById('btn-pause-touch');
   const btnScoresTouch = document.getElementById('btn-scores-touch');
@@ -161,6 +164,7 @@ export function createInput(callbacks: {
     attackBuffer = false;
     jumpBuffer = false;
     specialBuffer = false;
+    interactBuffer = false;
     scoreboardOpen = false;
     resetJoystick();
     resetLook();
@@ -183,12 +187,14 @@ export function createInput(callbacks: {
       mouseAttack || touchAttack || attackBuffer || keys.has('KeyF') || keys.has('KeyJ'),
     isBlocking: () =>
       mouseBlock || touchBlock || keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyK'),
-    isSpecialPressed: () => specialBuffer || touchSpecial || keys.has('KeyQ') || keys.has('KeyE'),
+    isSpecialPressed: () => specialBuffer || touchSpecial || keys.has('KeyQ'),
+    isInteractPressed: () => interactBuffer, // wyłącznie impuls pojedynczej klatki
     isScoreboardOpen: () => scoreboardOpen,
     consumeActionBuffers: () => {
       attackBuffer = false;
       jumpBuffer = false;
       specialBuffer = false;
+      interactBuffer = false;
     },
     updateCameraKeys: (dt: number) => {
       if (keys.has('ArrowLeft')) input.yaw += TURN_SPEED * dt;
@@ -443,6 +449,13 @@ export function createInput(callbacks: {
     },
   });
 
+  bindHoldButton(btnInteract, {
+    onDown: () => {
+      interactBuffer = true;
+    },
+    onUp: () => {},
+  });
+
   // --- Przyciski narzędziowe (górny lewy róg) ---
   function stopBubble(el: HTMLElement | null) {
     if (!el) return;
@@ -513,7 +526,8 @@ export function createInput(callbacks: {
     if (callbacks.canPlay()) {
       if (e.code === 'Space' && !e.repeat) jumpBuffer = true;
       if (e.code === 'KeyF' || e.code === 'KeyJ') attackBuffer = true;
-      if ((e.code === 'KeyQ' || e.code === 'KeyE') && !e.repeat) specialBuffer = true;
+      if (e.code === 'KeyQ' && !e.repeat) specialBuffer = true;
+      if (e.code === 'KeyE' && !e.repeat) interactBuffer = true;
       keys.add(e.code);
     }
   });
@@ -585,6 +599,7 @@ export function createInput(callbacks: {
       mouseBlock = false;
       attackBuffer = false;
       specialBuffer = false;
+      interactBuffer = false;
     }
   });
 

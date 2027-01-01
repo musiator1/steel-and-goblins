@@ -15,6 +15,7 @@ import type { MapData } from '../maps/types';
 import type { MatchConfig, Role, SimState, Unit, UnitSpawnDef } from '../types';
 import { createInitialFlags, returnFlagHome } from './ctf';
 import { allocUnitId, removeOwnerSpears } from './helpers';
+import { buildInteractables, releaseUnitInteractables, resetInteractables } from './interactables';
 
 const TEAM_SPAWN_MAX_PER_ROW = 10;
 const TEAM_SPAWN_SPACING_X = 2.2;
@@ -200,8 +201,16 @@ function createUnit(state: SimState, def: UnitSpawnDef): Unit {
     escortFlipTimer: 2 + Math.random() * 4,
     escortFlipCooldown: 0,
     kbX: 0,
+    kbY: 0,
     kbZ: 0,
     kbTimer: 0,
+    launchVx: 0,
+    launchVz: 0,
+    launchTimer: 0,
+    launchMaxTimer: 0,
+    launchAirControl: 0,
+    onLadderId: null,
+    occupiedBallistaId: null,
     dashTimer: 0,
     dashDirX: 0,
     dashDirZ: 0,
@@ -289,6 +298,12 @@ export async function createSimulation(
     stuckArrows: [],
     effects: [],
     flags: createInitialFlags(map),
+    ladders: [],
+    catapults: [],
+    ballistas: [],
+    barrels: [],
+    barrelColliderToId: new Map(),
+    interactPrompt: null,
     colliderToUnit: new Map(),
     staticWallHandles: new Set(),
     blueFlags: 0,
@@ -310,6 +325,7 @@ export async function createSimulation(
   };
 
   buildMapColliders(state, map);
+  buildInteractables(state, map);
   applyMatchConfig(state, initialConfig);
   return state;
 }
@@ -322,6 +338,7 @@ export function setSimulationMap(state: SimState, map: MapData, config: MatchCon
   state.map = map;
   state.flags = createInitialFlags(map);
   buildMapColliders(state, map);
+  buildInteractables(state, map);
   applyMatchConfig(state, config);
 }
 
@@ -357,6 +374,8 @@ export function applyMatchConfig(state: SimState, config: MatchConfig) {
   state.units.length = 0;
   state.colliderToUnit.clear();
 
+  resetInteractables(state);
+
   for (const def of buildSpawnList(config, state.map)) {
     const u = createUnit(state, def);
     if (u.isPlayer) state.player = u;
@@ -376,6 +395,8 @@ export function respawnUnit(state: SimState, u: Unit): boolean {
     removeOwnerSpears(state, u.id);
   }
   u.pendingRole = null;
+
+  releaseUnitInteractables(state, u);
 
   const stats = ROLE_STATS[u.role];
   const spawnY = state.map.getHeight(u.spawnX, u.spawnZ) + UNIT_FEET_OFFSET + 0.04;
@@ -419,6 +440,7 @@ export function respawnUnit(state: SimState, u: Unit): boolean {
   u.z = u.spawnZ;
   u.yaw = u.team === 'blue' ? 0 : Math.PI;
   u.body.setEnabled(true);
+  u.body.setGravityScale(1.0, true);
   u.collider.setEnabled(true);
   u.body.setTranslation({ x: u.spawnX, y: spawnY, z: u.spawnZ }, true);
   u.body.setLinvel({ x: 0, y: 0, z: 0 }, true);

@@ -26,6 +26,7 @@ type NoiseKind = 'white' | 'pink' | 'brown';
 type SnareMode = 'ghost' | 'hit' | 'flam' | 'roll';
 
 const MAX_HEAR_DIST = 36;
+const BARREL_MAX_HEAR_DIST = 58;
 const FULL_VOL_DIST = 3.5;
 const MASTER_VOLUME = 0.72;
 const MUSIC_BUS_SCALE = 0.6;
@@ -40,6 +41,7 @@ const ICON_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const THROTTLE_MS: Partial<Record<FeedbackEvent['kind'], number>> = {
   swing: 95, shoot_arrow: 90, arrow_stick: 110, spear_stick: 100,
   cast_bolt: 110, magic_blast: 110, hit: 70, land: 160, jump: 180,
+  catapult_launch: 120, ballista_fire: 120, barrel_explode: 110,
 };
 
 // D-dorycka, twardy sufit D5 (zero piskliwych E5/F5)
@@ -711,7 +713,7 @@ export function createAudioSystem(): AudioSystem {
   window.addEventListener('pagehide', () => { tabHidden = true; syncPower(); });
   window.addEventListener('pageshow', () => { tabHidden = document.visibilityState === 'hidden'; syncPower(); });
 
-  // --- Efekty walki ---
+  // --- Efekty walki i obiektów mapy ---
 
   const playChainmail = (delay: number, vol: number, ticks = 3) => {
     for (let i = 0; i < ticks; i++) {
@@ -757,6 +759,60 @@ export function createAudioSystem(): AudioSystem {
     }
     playNoise(0.012, 0.095, 'white', 'bandpass', jitter(2450, 0.08), 2450, 0.85, vol * 0.15, 0.016, 0.1);
     playNoise(0.018, 0.105, 'pink', 'bandpass', jitter(1400, 0.08), 1400, 0.9, vol * 0.12, 0.02, 0.1);
+  }
+
+  function playCatapultLaunch(isPlayerLaunch: boolean, v: number) {
+    playNoise(0, 0.045, 'white', 'bandpass', jitter(2200, 0.08), 950, 2.0, 0.28 * v, 0.001, 0.14);
+    playWoodThud(0.02, 92, 0.78 * v, 0.34);
+    playWarDrum(0.02, 68, 0.38, 0.56 * v, 0.38);
+    playTone(0.01, 0.22, 'sawtooth', jitter(112, 0.06), 66, 0.14 * v, 0.012, 0.24, 340);
+    playWhoosh(0.04, 0.56, 0.24, 'pink', 'bandpass', 0.9, 280, 1280, 320, 0.72 * v, 0.28);
+    playWhoosh(0.06, 0.42, 0.28, 'brown', 'lowpass', 0.7, 180, 520, 140, 0.52 * v, 0.22);
+    if (isPlayerLaunch) playChainmail(0.05, 0.14 * v, 3);
+  }
+
+  function playBallistaEnter(v: number) {
+    playWoodThud(0, 148, 0.42 * v, 0.16);
+    playSteelImpact(0.035, jitter(520, 0.05), 0.14, 0.2 * v, 0.16);
+    playNoise(0.02, 0.12, 'pink', 'bandpass', 420, 290, 2.4, 0.18 * v, 0.015, 0.12);
+    playChainmail(0.04, 0.09 * v, 2);
+  }
+
+  function playBallistaExit(v: number) {
+    playWoodThud(0, 185, 0.32 * v, 0.12);
+    playNoise(0.01, 0.08, 'pink', 'bandpass', 780, 360, 1.8, 0.18 * v, 0.008, 0.1);
+    playChainmail(0.02, 0.08 * v, 2);
+  }
+
+  function playBallistaFire(v: number) {
+    playSteelImpact(0, jitter(640, 0.06), 0.16, 0.34 * v, 0.22);
+    playWarDrum(0, 62, 0.32, 0.62 * v, 0.36);
+    playWoodThud(0.005, 118, 0.72 * v, 0.24);
+    if (ctx && bowThrumKS) {
+      const t0 = ctx.currentTime, src = ctx.createBufferSource(), lp = makeFilter(ctx, 'lowpass', 360, 0.85), g = ctx.createGain();
+      src.buffer = bowThrumKS.buffer; src.playbackRate.setValueAtTime(bowThrumKS.playbackRate * 0.56 * jitter(1, 0.05), t0);
+      g.gain.setValueAtTime(0.76 * v, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+      src.connect(lp).connect(g);
+      const send = routeNode(g, t0, 0.18);
+      src.onended = () => disconnect(src, lp, g, send);
+      src.start(t0); src.stop(t0 + 0.26);
+    }
+    playNoise(0, 0.024, 'white', 'highpass', 2400, 2400, 0.8, 0.38 * v, 0.001, 0.14);
+    playWhoosh(0.01, 0.32, 0.18, 'pink', 'bandpass', 1.25, 1650, 920, 280, 0.64 * v, 0.26);
+    playWhoosh(0.015, 0.28, 0.22, 'white', 'bandpass', 2.0, 3200, 1800, 740, 0.24 * v, 0.2);
+  }
+
+  function playBarrelExplode(v: number) {
+    playNoise(0, 0.032, 'white', 'highpass', 1800, 1800, 0.7, 0.58 * v, 0.001, 0.26);
+    playTone(0, 0.52, 'sine', 96, 28, 0.78 * v, 0.003, 0.45);
+    playWarDrum(0, 56, 0.58, 0.82 * v, 0.52);
+    playNoise(0, 0.68, 'brown', 'lowpass', 620, 110, 0.8, 0.92 * v, 0.008, 0.58);
+    playNoise(0.015, 0.55, 'pink', 'lowpass', 1550, 180, 0.75, 0.76 * v, 0.006, 0.5);
+    playNoise(0.01, 0.18, 'pink', 'bandpass', jitter(920, 0.1), 320, 1.4, 0.54 * v, 0.002, 0.34);
+    for (let i = 0; i < 4; i++) {
+      playWoodThud(0.06 + i * 0.045 + Math.random() * 0.03, 160 + Math.random() * 140, (0.28 - i * 0.04) * v, 0.22);
+    }
+    playNoise(0.18, 0.42, 'pink', 'bandpass', 720, 260, 1.1, 0.24 * v, 0.04, 0.44);
   }
 
   function playSpearStick(vol: number) {
@@ -864,12 +920,13 @@ export function createAudioSystem(): AudioSystem {
     if (isSfxOff() || !ctx || ctx.state !== 'running') return;
     const isGlobal = ['flag_score', 'flag_pickup', 'flag_drop', 'flag_return', 'match_end'].includes(ev.kind);
     const playerIn = Boolean(ev.attackerIsPlayer || ev.targetIsPlayer);
+    const maxDist = ev.kind === 'barrel_explode' ? BARREL_MAX_HEAR_DIST : MAX_HEAR_DIST;
     let v = 1;
     if (!isGlobal && !playerIn) {
       const dist = Math.hypot(ev.x - lx, ev.y - ly, ev.z - lz);
-      if (dist > MAX_HEAR_DIST) return;
-      const lin = Math.max(0, Math.min(1, 1 - (dist - FULL_VOL_DIST) / (MAX_HEAR_DIST - FULL_VOL_DIST)));
-      v = lin * lin * 0.82;
+      if (dist > maxDist) return;
+      const lin = Math.max(0, Math.min(1, 1 - (dist - FULL_VOL_DIST) / (maxDist - FULL_VOL_DIST)));
+      v = lin * lin * (ev.kind === 'barrel_explode' ? 1.0 : 0.82);
       if (v < 0.04) return;
       const nowMs = performance.now();
       if (nowMs - (lastPlayed.get(ev.kind) ?? 0) < (THROTTLE_MS[ev.kind] ?? 65)) return;
@@ -879,6 +936,11 @@ export function createAudioSystem(): AudioSystem {
     switch (ev.kind) {
       case 'swing': playWeaponSwing(Boolean(ev.isHeavy), v); break;
       case 'dash_start': playKnightDash(v); break;
+      case 'catapult_launch': playCatapultLaunch(Boolean(ev.attackerIsPlayer), v); break;
+      case 'ballista_enter': playBallistaEnter(v); break;
+      case 'ballista_exit': playBallistaExit(v); break;
+      case 'ballista_fire': playBallistaFire(v); break;
+      case 'barrel_explode': playBarrelExplode(v); break;
       case 'spear_throw':
         playNoise(0, 0.028, 'pink', 'bandpass', jitter(1650, 0.08), 900, 1.8, 0.22 * v, 0.002, 0.1);
         playNoise(0, 0.4, 'pink', 'bandpass', jitter(1250, 0.08), jitter(260, 0.08), 1.6, 0.68 * v, 0.024, 0.22);

@@ -1,45 +1,24 @@
-import type { Vec3 } from '../../types';
+import type { Team, Vec3 } from '../../types';
 import type {
+  BallistaDef,
   BoxBlock,
+  CatapultDef,
   CylinderBlock,
+  ExplosiveBarrelDef,
+  LadderDef,
   MapAtmosphere,
   MapData,
   MapMarkers,
-  TerrainBuffers,
 } from '../types';
+import { clamp01, lerp, smoothstep } from '../shared/math';
+import { buildTerrainBuffers } from '../shared/terrain';
 
 export const CITADEL_SEED = 20261226;
 export const CITADEL_BASE_H = 3.8;
 
-// ---------- Funkcje pomocnicze ----------
-
-export function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-export function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-}
-
-export function hash2D(x: number, z: number): number {
-  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
-
-export function createSeededRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const WATCHTOWER_W = 4.8;
+const WATCHTOWER_D = 4.8;
+const WATCHTOWER_BALLISTA_FWD = 0.55;
 
 // ---------- Profil wysokości terenu (ze schodami pod bazy i krużganki) ----------
 
@@ -86,48 +65,6 @@ export function getCitadelHeight(x: number, z: number): number {
   return h;
 }
 
-function buildTerrainBuffers(width = 192, depth = 208, segsX = 96, segsZ = 104): TerrainBuffers {
-  const vx = segsX + 1;
-  const vz = segsZ + 1;
-  const positions = new Float32Array(vx * vz * 3);
-  const uvs = new Float32Array(vx * vz * 2);
-  const indices = new Uint32Array(segsX * segsZ * 6);
-
-  for (let iz = 0; iz < vz; iz++) {
-    const v = iz / segsZ;
-    const z = (v - 0.5) * depth;
-    for (let ix = 0; ix < vx; ix++) {
-      const u = ix / segsX;
-      const x = (u - 0.5) * width;
-      const y = getCitadelHeight(x, z);
-      const i = iz * vx + ix;
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
-      uvs[i * 2] = u * 18;
-      uvs[i * 2 + 1] = v * 20;
-    }
-  }
-
-  let k = 0;
-  for (let iz = 0; iz < segsZ; iz++) {
-    for (let ix = 0; ix < segsX; ix++) {
-      const a = iz * vx + ix;
-      const b = a + vx;
-      const c = a + 1;
-      const d = b + 1;
-      indices[k++] = a;
-      indices[k++] = b;
-      indices[k++] = c;
-      indices[k++] = c;
-      indices[k++] = b;
-      indices[k++] = d;
-    }
-  }
-
-  return { positions, uvs, indices, width, depth, segsX, segsZ };
-}
-
 // ---------- Opis wszystkich 8 schodów (współdzielony z visual.ts) ----------
 
 export interface StairDef {
@@ -162,6 +99,10 @@ export const CITADEL_STAIRS: StairDef[] = [
 export function generateCitadelMap(seed = CITADEL_SEED): MapData {
   const boxes: BoxBlock[] = [];
   const cylinders: CylinderBlock[] = [];
+  const ladders: LadderDef[] = [];
+  const catapults: CatapultDef[] = [];
+  const ballistas: BallistaDef[] = [];
+  const explosiveBarrels: ExplosiveBarrelDef[] = [];
 
   const addBoxAbs = (
     cx: number,
@@ -190,6 +131,72 @@ export function generateCitadelMap(seed = CITADEL_SEED): MapData {
   ) => {
     const height = topY - bottomY;
     cylinders.push({ cx, cy: bottomY + height * 0.5, cz, radius, height, kind, collidable, team });
+  };
+
+  // Ośmiokątna wieża obserwacyjna z balistą i tylną drabinką.
+  // yawHalfArc pozostawiony opcjonalny — korzysta z BALLISTA_DEFAULT_YAW_HALF_ARC w config.ts.
+  // Drabinka na istniejący mur + balista na samym murze (bez stawiania dodatkowej wieży)
+  const addWallBallista = (
+    cx: number,
+    cz: number,
+    fwdX: number,
+    fwdZ: number,
+    wallHalfThick: number,
+    topY: number,
+    team?: Team,
+    yawHalfArc?: number
+  ) => {
+    const normalX = -fwdX;
+    const normalZ = -fwdZ;
+    const ladderX = cx + normalX * wallHalfThick;
+    const ladderZ = cz + normalZ * wallHalfThick;
+
+    ladders.push({
+      x: ladderX,
+      z: ladderZ,
+      bottomY: getCitadelHeight(ladderX + normalX * 0.55, ladderZ + normalZ * 0.55),
+      topY,
+      normalX,
+      normalZ,
+      halfWidth: 0.75,
+      reach: 1.2,
+      exitForward: 0.9,
+    });
+
+    const def: BallistaDef = {
+      team,
+      x: cx + fwdX * 0.25,
+      y: topY,
+      z: cz + fwdZ * 0.25,
+      baseYaw: Math.atan2(-fwdX, -fwdZ),
+    };
+    if (yawHalfArc !== undefined) def.yawHalfArc = yawHalfArc;
+    ballistas.push(def);
+  };
+
+  const addCatapult = (
+    team: Team,
+    x: number,
+    z: number,
+    landingX: number,
+    landingZ: number,
+    arcHeight = 14.5
+  ) => {
+    const y = getCitadelHeight(x, z);
+    const landingY = getCitadelHeight(landingX, landingZ);
+    catapults.push({
+      team,
+      x,
+      y,
+      z,
+      facingYaw: Math.atan2(-(landingX - x), -(landingZ - z)),
+      landing: { x: landingX, y: landingY, z: landingZ },
+      arcHeight,
+    });
+  };
+
+  const addBarrel = (x: number, z: number, y = getCitadelHeight(x, z)) => {
+    explosiveBarrels.push({ x, y, z });
   };
 
   // 1. Zewnętrzne mury obronne całej fortecy (krużganki wzdłuż X = ±50, tyły Z = ±66)
@@ -248,9 +255,73 @@ export function generateCitadelMap(seed = CITADEL_SEED): MapData {
 
     // Podest Króla / Flagi
     addCylinderAbs(0, side * 53.5, 4.4, CITADEL_BASE_H - 0.25, CITADEL_BASE_H + 0.3, 'dais', false, team);
+
+    // Balista bezpośrednio na frontowym murze bastionu (wejście drabinką od strony bazy)
+    addWallBallista(side * 22.4, side * 39.0, 0, -side, 1.2, 9.6, team);
+
+    // Katapulta w osi szerokiej bramy (omija wieże bramne ±10.6), krótszy lot wprost na środek
+    addCatapult(team, -side * 5.8, side * 46.5, -side * 1.5, side * 10.5, 16.5);
+
+    // Beczka wybuchowa przy obejściu barbikanu
+    addBarrel(side * 5.6, side * 44.0, CITADEL_BASE_H);
   }
 
-  // 2. Wewnętrzna Cytadela (prostokątne mury z 4 szerokimi wyłomami jak na ikonce menu)
+  // 2. Neutralne wykusze strzeleckie wmurowane w zewnętrzną ścianę krużganków
+  //    (środek korytarza pusty, a pełny mur X = ±50.0 uniemożliwia wypadnięcie za mapę!)
+    const addGallerySconce = (sideX: -1 | 1) => {
+    const cx = sideX * 47.2;
+    const cz = 0;
+    const halfW = 1.6;
+    const halfD = 2.0;
+    const topY = CITADEL_BASE_H + 3.4; // 7.2 — idealnie ponad murkiem parapetowym 4.8
+    const bottomY = CITADEL_BASE_H - 0.5;
+    const sy = topY - bottomY;
+
+    boxes.push({
+      cx,
+      cy: bottomY + sy * 0.5,
+      cz,
+      sx: halfW * 2,
+      sy,
+      sz: halfD * 2,
+      kind: 'wall',
+      style: 'parapet',
+    });
+
+    // Wygodna drabinka od strony południowej/północnej równolegle do biegu krużganka
+    const normalZ = 1;
+    const ladderX = cx - sideX * 0.2;
+    const ladderZ = cz + normalZ * halfD;
+    ladders.push({
+      x: ladderX,
+      z: ladderZ,
+      bottomY: CITADEL_BASE_H,
+      topY,
+      normalX: 0,
+      normalZ,
+      halfWidth: 0.78,
+      reach: 1.45,
+      exitForward: 0.9,
+    });
+
+    // Balista skierowana w stronę centrum Cytadeli
+    ballistas.push({
+      x: cx - sideX * 0.2,
+      y: topY,
+      z: cz,
+      baseYaw: Math.atan2(sideX, 0),
+      yawHalfArc: 1.5,
+    });
+  };
+
+  addGallerySconce(-1);
+  addGallerySconce(1);
+
+  // Beczki wybuchowe na bocznych krużgankach
+  addBarrel(-41.8, -11.5, CITADEL_BASE_H);
+  addBarrel(41.8, 11.5, CITADEL_BASE_H);
+
+  // 3. Wewnętrzna Cytadela (prostokątne mury z 4 szerokimi wyłomami)
   for (const sx of [-1, 1] as const) {
     for (const sz of [-1, 1] as const) {
       // Mury N/S (wyłom 13 m na środku)
@@ -264,10 +335,14 @@ export function generateCitadelMap(seed = CITADEL_SEED): MapData {
     }
   }
 
-  // 3. Centralny krąg przejęcia (przyszły obóz goblinów)
+  // 4. Centralny krąg przejęcia (przyszły obóz goblinów)
   addCylinderAbs(0, 0, 10.5, 0.0, 0.12, 'capture_ring', false);
 
-  // 4. Atmosfera złotej godziny (kontrast dla zielonej doliny i ciemnych bagien)
+  // Beczki wybuchowe na krawędzi centralnego kręgu
+  addBarrel(-8.6, -3.8, 0.12);
+  addBarrel(8.6, 3.8, 0.12);
+
+  // 5. Atmosfera złotej godziny
   const atmosphere: MapAtmosphere = {
     background: '#d8b98c',
     fogColor: '#d2b082',
@@ -281,7 +356,7 @@ export function generateCitadelMap(seed = CITADEL_SEED): MapData {
     sunPosition: { x: 64, y: 52, z: 32 },
   };
 
-  // 5. Spawny i trasy marszu botów
+  // 6. Spawny i trasy marszu botów
   const spawnXs = [-8, -4, 0, 4, 8];
   const makeSpawns = (side: -1 | 1): Vec3[] =>
     spawnXs.map((x) => {
@@ -317,11 +392,22 @@ export function generateCitadelMap(seed = CITADEL_SEED): MapData {
   return {
     id: 'citadel',
     seed,
-    terrain: buildTerrainBuffers(),
+    terrain: buildTerrainBuffers(getCitadelHeight, {
+      width: 192,
+      depth: 208,
+      segsX: 96,
+      segsZ: 104,
+      uvScaleX: 18,
+      uvScaleY: 20,
+    }),
     boxes,
     cylinders,
     trees: [],
     boulders: [],
+    ladders,
+    catapults,
+    ballistas,
+    explosiveBarrels,
     atmosphere,
     markers,
     getHeight: getCitadelHeight,

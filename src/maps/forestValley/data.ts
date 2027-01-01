@@ -1,61 +1,25 @@
-import type { Vec3 } from '../../types';
+import type { Team, Vec3 } from '../../types';
 import type {
+  BallistaDef,
   BoulderProp,
   BoxBlock,
+  CatapultDef,
   CylinderBlock,
+  ExplosiveBarrelDef,
+  LadderDef,
   MapData,
   MapMarkers,
-  TerrainBuffers,
   TreeProp,
 } from '../types';
+import { band, createSeededRng, distToSegment, lerp, smoothstep } from '../shared/math';
+import { buildTerrainBuffers } from '../shared/terrain';
 
 export const FOREST_VALLEY_SEED = 20261225;
 
-// ---------- Pomocnicze funkcje matematyczne ----------
-
-export function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-export function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-}
-
-export function band(v: number, inner: number, outer: number): number {
-  return 1 - smoothstep(inner, outer, Math.abs(v));
-}
-
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const abx = bx - ax;
-  const abz = bz - az;
-  const lenSq = abx * abx + abz * abz;
-  if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
-  const t = clamp01(((px - ax) * abx + (pz - az) * abz) / lenSq);
-  return Math.hypot(px - (ax + abx * t), pz - (az + abz * t));
-}
+// ---------- Pomocnicze funkcje terenu ----------
 
 export function streamCenterZAt(x: number): number {
   return Math.sin((x - 36) * 0.16) * 1.35;
-}
-
-export function hash2D(x: number, z: number): number {
-  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
-
-export function createSeededRng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 // ---------- Profil wysokości terenu ----------
@@ -105,48 +69,6 @@ export function getForestValleyHeight(x: number, z: number): number {
   return h;
 }
 
-function buildTerrainBuffers(width = 192, depth = 208, segsX = 72, segsZ = 80): TerrainBuffers {
-  const vx = segsX + 1;
-  const vz = segsZ + 1;
-  const positions = new Float32Array(vx * vz * 3);
-  const uvs = new Float32Array(vx * vz * 2);
-  const indices = new Uint32Array(segsX * segsZ * 6);
-
-  for (let iz = 0; iz < vz; iz++) {
-    const v = iz / segsZ;
-    const z = (v - 0.5) * depth;
-    for (let ix = 0; ix < vx; ix++) {
-      const u = ix / segsX;
-      const x = (u - 0.5) * width;
-      const y = getForestValleyHeight(x, z);
-      const i = iz * vx + ix;
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
-      uvs[i * 2] = u * 16;
-      uvs[i * 2 + 1] = v * 18;
-    }
-  }
-
-  let k = 0;
-  for (let iz = 0; iz < segsZ; iz++) {
-    for (let ix = 0; ix < segsX; ix++) {
-      const a = iz * vx + ix;
-      const b = a + vx;
-      const c = a + 1;
-      const d = b + 1;
-      indices[k++] = a;
-      indices[k++] = b;
-      indices[k++] = c;
-      indices[k++] = c;
-      indices[k++] = b;
-      indices[k++] = d;
-    }
-  }
-
-  return { positions, uvs, indices, width, depth, segsX, segsZ };
-}
-
 // ---------- Stałe układu wioski goblinów ----------
 
 export const CAMP_CORNERS: Array<[number, number, number]> = [
@@ -164,6 +86,10 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
   const cylinders: CylinderBlock[] = [];
   const trees: TreeProp[] = [];
   const boulders: BoulderProp[] = [];
+  const ladders: LadderDef[] = [];
+  const catapults: CatapultDef[] = [];
+  const ballistas: BallistaDef[] = [];
+  const explosiveBarrels: ExplosiveBarrelDef[] = [];
 
   const addBoxOnGround = (
     cx: number,
@@ -195,12 +121,44 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
     cylinders.push({ cx, cy: groundY - sink + height / 2, cz, radius, height, kind, collidable, team });
   };
 
+  const getLadderBottomY = (x: number, z: number, normalX: number, normalZ: number): number =>
+    Math.min(
+      getForestValleyHeight(x, z),
+      getForestValleyHeight(x + normalX * 0.65, z + normalZ * 0.65)
+    );
+
+  const addCatapult = (
+    team: Team,
+    x: number,
+    z: number,
+    landingX: number,
+    landingZ: number,
+    arcHeight = 14.5
+  ) => {
+    const y = getForestValleyHeight(x, z);
+    const landingY = getForestValleyHeight(landingX, landingZ);
+    catapults.push({
+      team,
+      x,
+      y,
+      z,
+      facingYaw: Math.atan2(-(landingX - x), -(landingZ - z)),
+      landing: { x: landingX, y: landingY, z: landingZ },
+      arcHeight,
+    });
+  };
+
+  const addBarrel = (x: number, z: number, y = getForestValleyHeight(x, z)) => {
+    explosiveBarrels.push({ x, y, z });
+  };
+
   // 1. Dwa symetryczne zamki (side = +1 Blue na +Z, -1 Red na -Z — zgodnie z sim.ts)
   for (const side of [-1, 1] as const) {
     const team: 'blue' | 'red' = side > 0 ? 'blue' : 'red';
     const frontZ = side * 39;
     const backZ = side * 65;
     const midZ = side * 52;
+    const frontWallTopY = getForestValleyHeight(-18.05, frontZ) - 0.6 + 6.2;
 
     // Frontowy mur (brama między wieżami przy X = ±11.5 daje ~17.8 m prześwitu)
     addBoxOnGround(-18.05, frontZ, 7.9, 6.2, 2.4, 'wall', 0.6, 0, undefined, team);
@@ -228,6 +186,51 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
 
     // Podest Króla / Flagi
     addCylinderOnGround(0, side * 50, 4.4, 0.55, 'dais', false, 0.25, team);
+
+    // Drabiny wyłącznie od wewnętrznej strony murów frontowych (X = ±16.5 w prześwicie między wieżami i merlonami)
+    const innerWallZ = side * 40.2;
+
+    ladders.push(
+      {
+        x: -16.5,
+        z: innerWallZ,
+        bottomY: getLadderBottomY(-16.5, innerWallZ, 0, side),
+        topY: frontWallTopY,
+        normalX: 0,
+        normalZ: side,
+        halfWidth: 0.75,
+        reach: 1.15,
+        exitForward: 0.95,
+      },
+      {
+        x: 16.5,
+        z: innerWallZ,
+        bottomY: getLadderBottomY(16.5, innerWallZ, 0, side),
+        topY: frontWallTopY,
+        normalX: 0,
+        normalZ: side,
+        halfWidth: 0.75,
+        reach: 1.15,
+        exitForward: 0.95,
+      }
+    );
+
+    // Balista na zachodnim murze frontowym (z = ±38.3 zostawia pełny prześwit siedziska do ±40.2)
+    ballistas.push({
+      team,
+      x: -16.5,
+      y: frontWallTopY,
+      z: side * 38.3,
+      baseYaw: side > 0 ? 0 : Math.PI,
+      yawHalfArc: 1.2,
+    });
+
+    // Katapulta we wschodniej części dziedzińca, przerzucająca nad murem prosto na skraj polany
+    addCatapult(team, 16.5, side * 47.5, 16.0, side * 2.0, 14.5);
+
+    // Beczki: w rogu zachodniego wyłomu oraz na poboczu głównej drogi poza torem botów
+    addBarrel(-20.0, side * 44.8);
+    addBarrel(side > 0 ? -5.2 : 5.2, side * 24.0);
 
     // Płyty głównej drogi schodzącej z bramy w stronę polany
     for (let zAbs = 14; zAbs < 38; zAbs += 4) {
@@ -270,17 +273,30 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
     addBoxOnGround(cx, cz, 4.8, 3.0, 3.6, 'camp', 0.5, rotY);
   }
 
+  // Beczki wybuchowe po przekątnej za obrzeżem kręgu (poza kamieniami r = 10.62, ogniskami i dekoracyjnymi stosami)
+  addBarrel(-10.6, 5.4);
+  addBarrel(10.6, -5.4);
+
   // 3. Charakterystyczne punkty na flankach
-  // Zachodni Grzbiet: obniżona kamienna platforma strażnicza + niskie osłony
+  // Zachodni Grzbiet: obniżona kamienna platforma strażnicza + niskie osłony + neutralna balista
+  const watchPlatformTopY = getForestValleyHeight(-36, 0) - 0.42 + 0.72;
   addBoxOnGround(-36, 0, 6.2, 0.72, 8.8, 'ruin', 0.42, 0, 'watch_platform');
   addBoxOnGround(-31.8, -3.5, 1.6, 2.0, 3.6, 'ruin', 0.45, 0.2, 'parapet');
   addBoxOnGround(-31.8, 3.5, 1.6, 2.0, 3.6, 'ruin', 0.45, -0.2, 'parapet');
+  ballistas.push({
+    x: -34.5,
+    y: watchPlatformTopY,
+    z: 0,
+    baseYaw: -Math.PI / 2,
+    yawHalfArc: 0.52,
+  });
 
   // Wschodni Wąwóz: drewniany most niemal równo ze ścieżką, ponad korytem strumienia
   const bridgeDeckY = Math.max(getForestValleyHeight(36, -5.0), getForestValleyHeight(36, 5.0)) + 0.06;
   boxes.push({ cx: 36, cy: bridgeDeckY - 0.21, cz: 0, sx: 8.6, sy: 0.42, sz: 9.8, kind: 'bridge' });
   boxes.push({ cx: 31.8, cy: bridgeDeckY + 0.15, cz: 0, sx: 1.0, sy: 1.35, sz: 9.6, kind: 'ruin', style: 'bridge_rail' });
   boxes.push({ cx: 40.2, cy: bridgeDeckY + 0.15, cz: 0, sx: 1.0, sy: 1.35, sz: 9.6, kind: 'ruin', style: 'bridge_rail' });
+  addBarrel(33.5, 0, bridgeDeckY);
 
   // 4. Strefa wykluczeń dla drzew, pniaków, kłód i głazów
   const isBlockedForProp = (x: number, z: number, margin: number): boolean => {
@@ -554,11 +570,22 @@ export function generateForestValleyMap(seed = FOREST_VALLEY_SEED): MapData {
   return {
     id: 'courtyard',
     seed,
-    terrain: buildTerrainBuffers(),
+    terrain: buildTerrainBuffers(getForestValleyHeight, {
+      width: 192,
+      depth: 208,
+      segsX: 72,
+      segsZ: 80,
+      uvScaleX: 16,
+      uvScaleY: 18,
+    }),
     boxes,
     cylinders,
     trees,
     boulders,
+    ladders,
+    catapults,
+    ballistas,
+    explosiveBarrels,
     markers,
     getHeight: getForestValleyHeight,
   };

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { createAudioSystem } from './audio';
 import {
+  BALLISTA_MUZZLE_HEIGHT,
+  BARREL_BLAST_RADIUS,
   BASE_FOV,
   CAM_DIST,
   CAM_HEIGHT,
+  CATAPULT_AIR_CONTROL_SPEED,
   CTF_SCORE_RADIUS,
   DASH_FOV,
 } from './config';
@@ -58,6 +61,12 @@ interface QualityPreset {
   shadowEnabled: boolean;
   shadowMapSize: number;
 }
+
+const BALLISTA_CAM_BACK = 0.28;
+const BALLISTA_CAM_UP = 0.62;
+const BALLISTA_FOV = BASE_FOV - 9;
+const CATAPULT_FOV = DASH_FOV + 4.5;
+const BARREL_SHAKE_RANGE = 26;
 
 function resolveQualityPreset(q: GraphicsQuality, touch: boolean): QualityPreset {
   if (q === 'low') {
@@ -304,6 +313,86 @@ export function createRenderer(map: MapData, options: RendererOptions = {}): Gam
         if (ev.attackerIsPlayer) addShake(0.24);
         break;
 
+      case 'catapult_launch':
+        particles.spawnParticles(
+          ev.x,
+          ev.y,
+          ev.z,
+          18,
+          ['#d6c5a3', '#a39982', '#fde68a', '#78502b'],
+          2.2,
+          6.2,
+          6,
+          0.35,
+          0.72,
+          1.0,
+          1.85,
+          2.2
+        );
+        particles.spawnRing(ev.x, ev.z, ev.team === 'red' ? '#f87171' : '#60a5fa', 3.4, 0.42);
+        if (ev.attackerIsPlayer) addShake(0.48);
+        break;
+
+      case 'ballista_fire':
+        particles.spawnParticles(
+          ev.x,
+          ev.y,
+          ev.z,
+          12,
+          ['#fef3c7', '#e2e8f0', '#b45309', '#94a3b8'],
+          2.4,
+          6.4,
+          5,
+          0.18,
+          0.4,
+          0.7,
+          1.25,
+          1.4
+        );
+        if (ev.attackerIsPlayer) addShake(0.44);
+        break;
+
+      case 'barrel_explode': {
+        particles.spawnParticles(
+          ev.x,
+          ev.y,
+          ev.z,
+          34,
+          ['#fef08a', '#fb923c', '#ef4444', '#78350f'],
+          3.8,
+          10.5,
+          11,
+          0.42,
+          0.92,
+          1.15,
+          2.25,
+          4.8
+        );
+        particles.spawnParticles(
+          ev.x,
+          ev.y + 0.4,
+          ev.z,
+          14,
+          ['#57534e', '#44403c', '#292524'],
+          1.4,
+          4.2,
+          0.5,
+          0.65,
+          1.25,
+          1.6,
+          2.8,
+          2.4
+        );
+        particles.spawnRing(ev.x, ev.z, '#fb923c', BARREL_BLAST_RADIUS * 1.1, 0.46);
+
+        const dist = Math.hypot(ev.x - player.x, ev.y - player.y, ev.z - player.z);
+        if (dist < BARREL_SHAKE_RANGE) {
+          const falloff = 1 - dist / BARREL_SHAKE_RANGE;
+          addShake(0.2 + falloff * falloff * 0.78);
+        }
+        break;
+      }
+
       case 'hit': {
         if (ev.isBlocked) {
           particles.spawnParticles(ev.x, ev.y, ev.z, 8, ['#93c5fd', '#e0f2fe', '#fef08a'], 2.4, 5.2, 14, 0.16, 0.3, 0.55, 0.95, 1.4);
@@ -477,26 +566,26 @@ export function createRenderer(map: MapData, options: RendererOptions = {}): Gam
 
     _worldPos.set(x, y, z);
     _camSpace.copy(_worldPos).applyMatrix4(camera.matrixWorldInverse);
-    _proj.copy(_worldPos).project(camera);
 
-    if (_camSpace.z >= 0) {
-      let nx = -_proj.x;
-      let ny = -_proj.y;
-      if (Math.hypot(nx, ny) < 0.05) {
+    if (_camSpace.z > -0.05) {
+      let nx = _camSpace.x;
+      let ny = _camSpace.y;
+      if (Math.hypot(nx, ny) < 0.001) {
         nx = 0;
         ny = -1;
       }
       const scale = 1 / Math.max(Math.abs(nx), Math.abs(ny));
-      _proj.x = nx * scale;
-      _proj.y = ny * scale;
+      _proj.set(nx * scale, ny * scale, 0);
+    } else {
+      _proj.copy(_worldPos).project(camera);
     }
 
     const rawX = (_proj.x * 0.5 + 0.5) * w;
     const rawY = (-_proj.y * 0.5 + 0.5) * h;
 
     return {
-      sx: Math.max(minX, Math.min(maxX, rawX)),
-      sy: Math.max(minY, Math.min(maxY, rawY)),
+      sx: Number.isFinite(rawX) ? Math.max(minX, Math.min(maxX, rawX)) : w * 0.5,
+      sy: Number.isFinite(rawY) ? Math.max(minY, Math.min(maxY, rawY)) : maxY,
     };
   }
 
@@ -594,9 +683,24 @@ export function createRenderer(map: MapData, options: RendererOptions = {}): Gam
 
       if (contextLost) return;
 
-      const targetFov =
-        !isMenu && state.player.alive && state.player.dashTimer > 0 ? DASH_FOV : BASE_FOV;
-      const nextFov = camera.fov + (targetFov - camera.fov) * Math.min(1, renderDt * 14);
+      const p = state.player;
+      const activeBallista =
+        !isMenu && p.alive && p.occupiedBallistaId !== null
+          ? state.ballistas.find((b) => b.id === p.occupiedBallistaId) ?? null
+          : null;
+
+      let targetFov = BASE_FOV;
+      if (!isMenu && p.alive) {
+        if (activeBallista) {
+          targetFov = BALLISTA_FOV;
+        } else if (p.launchTimer > 0 && p.launchAirControl >= CATAPULT_AIR_CONTROL_SPEED - 0.1) {
+          targetFov = CATAPULT_FOV;
+        } else if (p.dashTimer > 0 || p.launchTimer > 0) {
+          targetFov = DASH_FOV;
+        }
+      }
+      const fovSpeed = p.dashTimer > 0 ? 14 : 11;
+      const nextFov = camera.fov + (targetFov - camera.fov) * Math.min(1, renderDt * fovSpeed);
       if (Math.abs(nextFov - camera.fov) > 0.02) {
         camera.fov = nextFov;
         camera.updateProjectionMatrix();
@@ -611,21 +715,47 @@ export function createRenderer(map: MapData, options: RendererOptions = {}): Gam
         camera.lookAt(0, 1.5, 0);
         camera.updateMatrixWorld();
       } else {
-        const p = state.player;
-        const target: Vec3 = { x: p.x, y: p.y + CAM_HEIGHT * 0.65, z: p.z };
-        const dir = new THREE.Vector3(
-          Math.sin(yaw) * Math.cos(pitch),
-          Math.sin(pitch),
-          Math.cos(yaw) * Math.cos(pitch)
-        ).normalize();
+        if (activeBallista) {
+          const fx = -Math.sin(activeBallista.yaw);
+          const fz = -Math.cos(activeBallista.yaw);
+          const cosP = Math.cos(activeBallista.pitch);
+          const aimX = fx * cosP;
+          const aimY = Math.sin(activeBallista.pitch);
+          const aimZ = fz * cosP;
 
-        const dist = getCamDist(target, { x: dir.x, y: dir.y, z: dir.z }, CAM_DIST);
-        camera.position.set(
-          target.x + dir.x * dist,
-          target.y + dir.y * dist,
-          target.z + dir.z * dist
-        );
-        camera.lookAt(target.x, target.y, target.z);
+          const target: Vec3 = {
+            x: activeBallista.x,
+            y: activeBallista.y + BALLISTA_MUZZLE_HEIGHT + BALLISTA_CAM_UP,
+            z: activeBallista.z,
+          };
+          const backDir: Vec3 = { x: -fx, y: 0, z: -fz };
+          const dist = getCamDist(target, backDir, BALLISTA_CAM_BACK);
+          camera.position.set(
+            target.x + backDir.x * dist,
+            target.y,
+            target.z + backDir.z * dist
+          );
+          camera.lookAt(
+            camera.position.x + aimX * 20,
+            camera.position.y + aimY * 20,
+            camera.position.z + aimZ * 20
+          );
+        } else {
+          const target: Vec3 = { x: p.x, y: p.y + CAM_HEIGHT * 0.65, z: p.z };
+          const dir = new THREE.Vector3(
+            Math.sin(yaw) * Math.cos(pitch),
+            Math.sin(pitch),
+            Math.cos(yaw) * Math.cos(pitch)
+          ).normalize();
+
+          const dist = getCamDist(target, { x: dir.x, y: dir.y, z: dir.z }, CAM_DIST);
+          camera.position.set(
+            target.x + dir.x * dist,
+            target.y + dir.y * dist,
+            target.z + dir.z * dist
+          );
+          camera.lookAt(target.x, target.y, target.z);
+        }
         camera.updateMatrixWorld();
 
         if (shakeTrauma > 0) {

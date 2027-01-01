@@ -13,7 +13,7 @@ import {
   UNIT_RADIUS,
 } from '../config';
 import type { Projectile, SimState, Unit } from '../types';
-import { damageUnit } from './combat';
+import { createBarrelDamageHandler, damageUnit } from './combat';
 import {
   allocFxId,
   allocSpearId,
@@ -24,6 +24,7 @@ import {
   hasLineOfSight,
   removeOwnerSpears,
 } from './helpers';
+import { tryHitBarrelByHandle, tryHitBarrelsInSphere } from './interactables';
 
 function explodeMagicBolt(
   state: SimState,
@@ -94,6 +95,17 @@ function explodeMagicBolt(
       threatDirZ: target.id === directHitId ? inDirZ : -nz,
     });
   }
+
+  tryHitBarrelsInSphere(
+    state,
+    ex,
+    blastY,
+    ez,
+    p.splashRadius,
+    p.team,
+    p.ownerId,
+    createBarrelDamageHandler(state)
+  );
 }
 
 function explodeFrostOrb(
@@ -170,6 +182,17 @@ function explodeFrostOrb(
       chillBlockedDuration: MAGE_FROST_CHILL_BLOCKED_DURATION,
     });
   }
+
+  tryHitBarrelsInSphere(
+    state,
+    ex,
+    blastY,
+    ez,
+    p.splashRadius,
+    p.team,
+    p.ownerId,
+    createBarrelDamageHandler(state)
+  );
 }
 
 function plantSpear(
@@ -292,6 +315,8 @@ function testProjectileHitUnit(
 }
 
 export function updateProjectiles(state: SimState, dt: number) {
+  const onBarrelDmg = createBarrelDamageHandler(state);
+
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const p = state.projectiles[i];
     p.vy -= p.gravity * dt;
@@ -299,7 +324,20 @@ export function updateProjectiles(state: SimState, dt: number) {
     const dy = p.vy * dt;
     const dz = p.vz * dt;
     const stepDist = Math.hypot(dx, dy, dz);
-    if (stepDist < 0.0001) continue;
+    if (stepDist < 0.0001) {
+      p.life -= dt;
+      if (p.life <= 0) {
+        if (p.kind === 'magic_bolt') {
+          explodeMagicBolt(state, p, p.x, p.y, p.z, null);
+        } else if (p.kind === 'frost_orb') {
+          explodeFrostOrb(state, p, p.x, p.y, p.z, null);
+        } else if (p.kind === 'thrown_spear') {
+          plantSpear(state, p, p.x, state.map.getHeight(p.x, p.z) + 0.35, p.z, p.x, p.z);
+        }
+        state.projectiles.splice(i, 1);
+      }
+      continue;
+    }
 
     const invDist = 1 / stepDist;
     const ray = new RAPIER.Ray(
@@ -343,7 +381,7 @@ export function updateProjectiles(state: SimState, dt: number) {
           attackerId: p.ownerId,
           threatDirX: -dirX,
           threatDirZ: -dirZ,
-          isHeavy: p.kind === 'thrown_spear',
+          isHeavy: p.kind === 'thrown_spear' || p.kind === 'ballista_bolt',
         });
         if (p.kind === 'thrown_spear') {
           const sx = hitX + dirX * 0.35;
@@ -360,15 +398,36 @@ export function updateProjectiles(state: SimState, dt: number) {
       const hitY = p.y + dy * maxT;
       const hitZ = p.z + dz * maxT;
       const n = envHit.normal;
+      const hitBarrel = tryHitBarrelByHandle(
+        state,
+        envHit.collider.handle,
+        p.team,
+        p.ownerId,
+        onBarrelDmg
+      );
 
       if (p.kind === 'magic_bolt') {
         explodeMagicBolt(state, p, hitX + n.x * 0.25, hitY + n.y * 0.25, hitZ + n.z * 0.25, null);
       } else if (p.kind === 'frost_orb') {
         explodeFrostOrb(state, p, hitX + n.x * 0.25, hitY + n.y * 0.25, hitZ + n.z * 0.25, null);
       } else if (p.kind === 'thrown_spear') {
-        plantSpear(state, p, hitX, hitY, hitZ, hitX + n.x * 0.75, hitZ + n.z * 0.75);
+        const sy = hitBarrel ? state.map.getHeight(hitX, hitZ) + 0.35 : hitY;
+        plantSpear(state, p, hitX, sy, hitZ, hitX + n.x * 0.75, hitZ + n.z * 0.75);
       } else if (p.kind === 'arrow') {
-        plantStuckArrow(state, p, hitX, hitY, hitZ);
+        if (!hitBarrel) {
+          plantStuckArrow(state, p, hitX, hitY, hitZ);
+        }
+      } else if (p.kind === 'ballista_bolt') {
+        if (!hitBarrel) {
+          emitFeedback(state, {
+            kind: 'arrow_stick',
+            x: hitX,
+            y: hitY,
+            z: hitZ,
+            isHeavy: true,
+            attackerIsPlayer: p.ownerId === state.player.id,
+          });
+        }
       }
       state.projectiles.splice(i, 1);
       continue;

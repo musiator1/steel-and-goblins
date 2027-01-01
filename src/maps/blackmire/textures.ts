@@ -1,24 +1,5 @@
 import * as THREE from 'three';
-import { createSeededRng } from './data';
-
-function makeCanvasTexture(
-  size: number,
-  draw: (ctx: CanvasRenderingContext2D, rng: () => number) => void,
-  seed: number,
-  repeat = 1
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, createSeededRng(seed));
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeat, repeat);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+import { makeCanvasTexture } from '../shared/textures';
 
 export function makeMarshGroundTexture(): THREE.CanvasTexture {
   return makeCanvasTexture(
@@ -47,8 +28,7 @@ export function makeMarshGroundTexture(): THREE.CanvasTexture {
         ctx.fillRect(x, y, 2, 4 + rng() * 6);
       }
     },
-    1101,
-    1
+    1101
   );
 }
 
@@ -78,8 +58,7 @@ export function makeMossStoneTexture(): THREE.CanvasTexture {
         ctx.fill();
       }
     },
-    1202,
-    1
+    1202
   );
 }
 
@@ -106,8 +85,7 @@ export function makeWeatheredPlankTexture(): THREE.CanvasTexture {
         }
       }
     },
-    1303,
-    1
+    1303
   );
 }
 
@@ -137,13 +115,12 @@ export function makeFabricTexture(baseHex: string, stripeHex: string, seed: numb
       }
       ctx.globalAlpha = 1;
     },
-    seed,
-    1
+    seed
   );
 }
 
 export function makeWaterRippleTexture(): THREE.CanvasTexture {
-  return makeCanvasTexture(
+  const tex = makeCanvasTexture(
     256,
     (ctx, rng) => {
       ctx.fillStyle = '#146f6a';
@@ -166,13 +143,14 @@ export function makeWaterRippleTexture(): THREE.CanvasTexture {
         ctx.fill();
       }
     },
-    1606,
-    10
+    1606
   );
+  tex.repeat.set(10, 10);
+  return tex;
 }
 
 export function makeRoofSlateTexture(tintHex: string, darkHex: string, seed: number): THREE.CanvasTexture {
-  return makeCanvasTexture(
+  const tex = makeCanvasTexture(
     128,
     (ctx, rng) => {
       ctx.fillStyle = darkHex;
@@ -187,9 +165,10 @@ export function makeRoofSlateTexture(tintHex: string, darkHex: string, seed: num
       }
       ctx.globalAlpha = 1;
     },
-    seed,
-    2
+    seed
   );
+  tex.repeat.set(2, 2);
+  return tex;
 }
 
 export function makeSwampRingTexture(): THREE.CanvasTexture {
@@ -240,39 +219,6 @@ export function makeSwampRingTexture(): THREE.CanvasTexture {
         ctx.stroke();
       }
     },
-    1404,
-    1
+    1404
   );
-}
-
-export function scaleBoxUVs(geo: THREE.BoxGeometry, sx: number, sy: number, sz: number, tileMeters = 4.6) {
-  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-  const dims: Array<[number, number]> = [
-    [sz, sy],
-    [sz, sy],
-    [sx, sz],
-    [sx, sz],
-    [sx, sy],
-    [sx, sy],
-  ];
-  for (let f = 0; f < 6; f++) {
-    const [w, h] = dims[f];
-    const ru = w / tileMeters;
-    const rv = h / tileMeters;
-    for (let v = 0; v < 4; v++) {
-      const idx = f * 4 + v;
-      uv.setXY(idx, uv.getX(idx) * ru, uv.getY(idx) * rv);
-    }
-  }
-  uv.needsUpdate = true;
-}
-
-export function scaleCylinderSideUVs(geo: THREE.CylinderGeometry, radius: number, height: number, tileMeters = 4.4) {
-  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-  const ru = (Math.PI * 2 * radius) / tileMeters;
-  const rv = height / tileMeters;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * ru, uv.getY(i) * rv);
-  }
-  uv.needsUpdate = true;
 }

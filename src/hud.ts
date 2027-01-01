@@ -3,7 +3,7 @@ import { ROLE_ORDER, ROLE_STATS } from './config';
 import type { MatchRewardBreakdown } from './economy';
 import { isTouchDevice } from './mobile';
 import { isRoleUnlocked, subscribeSave } from './saveService';
-import type { FlagMarker, Role, SimState, Team, Unit } from './types';
+import type { FlagMarker, InteractPrompt, Role, SimState, Team, Unit } from './types';
 
 export interface Hud {
   update: (
@@ -37,6 +37,16 @@ function formatTime(sec: number): string {
   const m = Math.floor(s / 60);
   const rem = s % 60;
   return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function getMobileInteractLabel(prompt: InteractPrompt): string {
+  if (prompt.kind === 'ballista_enter') return 'USE';
+  if (prompt.kind === 'ballista_exit') return 'EXIT';
+  if (prompt.blocked) {
+    const match = prompt.label.match(/(\d+s)/);
+    return match ? match[1] : 'FLAG';
+  }
+  return 'LAUNCH';
 }
 
 function sortTeamUnits(units: Unit[]): Unit[] {
@@ -113,6 +123,8 @@ export function createHud(callbacks: {
   const mobileControlsEl = document.getElementById('mobile-controls');
   const btnSpecialEl = document.getElementById('btn-special');
   const btnSpecialTextEl = document.getElementById('btn-special-text');
+  const btnInteractEl = document.getElementById('btn-interact');
+  const btnInteractTextEl = document.getElementById('btn-interact-text');
   const btnScoresTouchEl = document.getElementById('btn-scores-touch');
 
   const flagsBlueEl = document.getElementById('flags-blue')!;
@@ -121,6 +133,7 @@ export function createHud(callbacks: {
   const killsRedEl = document.getElementById('kills-red')!;
   const timerEl = document.getElementById('timer')!;
   const bannerEl = document.getElementById('event-banner')!;
+  const interactPromptEl = document.getElementById('interact-prompt');
   const killToastEl = document.getElementById('kill-toast')!;
   const killToastTextEl = document.getElementById('kill-toast-text')!;
   const statusBadgeEl = document.getElementById('status-badge')!;
@@ -221,6 +234,7 @@ export function createHud(callbacks: {
   let lastRenderedAlive = true;
   let lastRenderedPendingRole: Role | null = null;
   let lastRenderedRole: Role | null = null;
+  let lastInteractKey = '';
 
   let currentReward: MatchRewardBreakdown | null = null;
   let rewardDoubled = false;
@@ -269,6 +283,40 @@ export function createHud(callbacks: {
     }
   }
 
+  function syncInteractUI(prompt: InteractPrompt | null, touch: boolean) {
+    if (!prompt) {
+      if (interactPromptEl) {
+        interactPromptEl.style.display = 'none';
+        interactPromptEl.classList.remove('is-blocked');
+      }
+      if (btnInteractEl) {
+        btnInteractEl.style.display = 'none';
+        btnInteractEl.classList.remove('is-blocked', 'is-exit');
+      }
+      return;
+    }
+
+    if (touch) {
+      if (interactPromptEl) interactPromptEl.style.display = 'none';
+      if (btnInteractEl) {
+        btnInteractEl.style.display = 'flex';
+        btnInteractEl.classList.toggle('is-blocked', Boolean(prompt.blocked));
+        btnInteractEl.classList.toggle('is-exit', prompt.kind === 'ballista_exit');
+        if (btnInteractTextEl) {
+          btnInteractTextEl.textContent = getMobileInteractLabel(prompt);
+        }
+      }
+    } else {
+      if (btnInteractEl) btnInteractEl.style.display = 'none';
+      if (interactPromptEl) {
+        interactPromptEl.style.display = 'inline-flex';
+        interactPromptEl.classList.toggle('is-blocked', Boolean(prompt.blocked));
+        interactPromptEl.innerHTML =
+          `<kbd>${prompt.key}</kbd><span>${prompt.label}</span>`;
+      }
+    }
+  }
+
   function reset() {
     lastSeenEventId = 0;
     bannerTimer = 0;
@@ -279,6 +327,7 @@ export function createHud(callbacks: {
     lastRenderedAlive = true;
     lastRenderedPendingRole = null;
     lastRenderedRole = null;
+    lastInteractKey = '';
     currentReward = null;
     rewardDoubled = false;
     rewardAdBusy = false;
@@ -294,6 +343,8 @@ export function createHud(callbacks: {
     matchEndRewardEl.style.display = 'none';
     matchEndDoubleBtn.style.display = 'none';
     if (centerMsgEl) centerMsgEl.style.display = 'none';
+    document.body.classList.remove('on-ballista');
+    syncInteractUI(null, false);
     btnScoresTouchEl?.classList.remove('is-active');
     syncSpecialButton('ready', 'DASH');
     lastHudTime = 0;
@@ -317,12 +368,14 @@ export function createHud(callbacks: {
       const showBoard = scoreboardOpen && !isPaused && state.matchPhase === 'playing';
       const showMobileControls =
         !inMenu && !isPaused && state.matchPhase === 'playing' && p.alive;
+      const onBallista = showMobileControls && p.occupiedBallistaId !== null;
 
       document.body.classList.toggle('in-menu', inMenu);
       document.body.classList.toggle('is-paused', !inMenu && isPaused);
       document.body.classList.toggle('is-ended', !inMenu && state.matchPhase === 'ended');
       document.body.classList.toggle('is-respawning', isRespawning);
       document.body.classList.toggle('is-playing', showMobileControls);
+      document.body.classList.toggle('on-ballista', onBallista);
       document.body.classList.toggle('scoreboard-open', showBoard);
 
       if (mobileControlsEl) {
@@ -343,6 +396,8 @@ export function createHud(callbacks: {
         pauseMenuEl.style.display = 'none';
         matchEndEl.style.display = 'none';
         if (centerMsgEl) centerMsgEl.style.display = 'none';
+        lastInteractKey = '';
+        syncInteractUI(null, touch);
         lastTick = now;
         return;
       }
@@ -413,6 +468,12 @@ export function createHud(callbacks: {
       wasScoreboardOpen = showBoard;
       scoreboardEl.style.display = showBoard ? 'flex' : 'none';
 
+      const activePrompt = showMobileControls ? state.interactPrompt : null;
+      const interactKey = activePrompt
+        ? `${activePrompt.kind}:${activePrompt.label}:${activePrompt.blocked ? 1 : 0}:${touch ? 1 : 0}`
+        : '';
+      const interactChanged = interactKey !== lastInteractKey;
+
       const roleChanged = p.role !== lastRenderedRole;
       const aliveChanged = p.alive !== lastRenderedAlive;
       const pendingChanged = p.pendingRole !== lastRenderedPendingRole;
@@ -422,6 +483,7 @@ export function createHud(callbacks: {
         !roleChanged &&
         !aliveChanged &&
         !pendingChanged &&
+        !interactChanged &&
         now - lastHudTime < 65 &&
         now !== 0
       ) {
@@ -431,6 +493,9 @@ export function createHud(callbacks: {
       lastRenderedAlive = p.alive;
       lastRenderedPendingRole = p.pendingRole;
       lastRenderedRole = p.role;
+      lastInteractKey = interactKey;
+
+      syncInteractUI(activePrompt, touch);
 
       flagsBlueEl.textContent = String(state.blueFlags);
       flagsRedEl.textContent = String(state.redFlags);

@@ -213,6 +213,7 @@
     <div id="event-banner"></div>
 
     <div id="bottom-hud">
+      <div id="interact-prompt"></div>
       <div id="kill-toast">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14.5 17.5 3 6V3h3l11.5 11.5" />
@@ -265,6 +266,14 @@
       </div>
 
       <div id="touch-actions">
+        <button id="btn-interact" class="touch-action-btn" type="button" aria-label="Interact">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
+          <span id="btn-interact-text" class="touch-btn-label">USE</span>
+        </button>
         <button id="btn-special" class="touch-action-btn ready" type="button" aria-label="Special">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" />
@@ -299,7 +308,7 @@
       <div class="sb-frame" id="scoreboard-content"></div>
     </div>
 
-    <div id="hint">Click: lock · WASD: move · Space: jump · LMB/F: attack · RMB/Shift: block · Q/E: special · Tab: scores · P: pause · M: mute</div>
+    <div id="hint">Click: lock · WASD: move · Space: jump · LMB/F: attack · RMB/Shift: block · Q Special · E Interact · Tab: scores · P: pause · M: mute</div>
     <div id="center-msg"></div>
 
     <div id="respawn-panel" role="dialog" aria-label="Respawn">

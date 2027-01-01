@@ -1,6 +1,14 @@
 import './style.css';
 import { isAdInProgress, setAdHooks, showRewardedAd } from './ads';
-import { DEFAULT_MATCH_CONFIG, FIXED_STEP, MAX_FRAME_TIME } from './config';
+import {
+  BALLISTA_ELEV_MAX,
+  BALLISTA_ELEV_MIN,
+  DEFAULT_MATCH_CONFIG,
+  FIXED_STEP,
+  MAX_FRAME_TIME,
+  PITCH_MAX,
+  PITCH_MIN,
+} from './config';
 import { computeMatchReward, type MatchRewardBreakdown } from './economy';
 import { createHud } from './hud';
 import { createInput } from './input';
@@ -46,6 +54,18 @@ import type { MapId, MatchConfig, Role } from './types';
 
 const MAX_SUBSTEPS = 4;
 const CONTEXT_LOST_RELOAD_DELAY_MS = 3500;
+
+// 2. Helpery lokalne (np. pod CONTEXT_LOST_RELOAD_DELAY_MS):
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function wrapAngle(a: number): number {
+  let out = a % (Math.PI * 2);
+  if (out > Math.PI) out -= Math.PI * 2;
+  if (out < -Math.PI) out += Math.PI * 2;
+  return out;
+}
 
 function hideLoadingOverlay() {
   const overlay = document.getElementById('loading-overlay');
@@ -568,18 +588,51 @@ async function start() {
 
       while (accumulator >= FIXED_STEP && steps < MAX_SUBSTEPS) {
         input.updateCameraKeys(FIXED_STEP);
-        const aim = computePlayerAimDir(sim, render.getCameraPose());
+
+        const ballistaBefore =
+          sim.player.alive && sim.player.occupiedBallistaId !== null
+            ? sim.ballistas.find((b) => b.id === sim.player.occupiedBallistaId) ?? null
+            : null;
+
+        let aimYaw = input.yaw;
+        let aim: { x: number; y: number; z: number };
+
+        if (ballistaBefore) {
+          const yawDiff = clamp(
+            wrapAngle(input.yaw - ballistaBefore.baseYaw),
+            -ballistaBefore.yawHalfArc,
+            ballistaBefore.yawHalfArc
+          );
+          aimYaw = ballistaBefore.baseYaw + yawDiff;
+          // input.pitch ma znak odwrotny (+ = w dół) niż BallistaState.pitch (+ = w górę)
+          const aimPitch = clamp(
+            ballistaBefore.pitch - input.pitch,
+            BALLISTA_ELEV_MIN,
+            BALLISTA_ELEV_MAX
+          );
+          const cosP = Math.cos(aimPitch);
+          aim = {
+            x: -Math.sin(aimYaw) * cosP,
+            y: Math.sin(aimPitch),
+            z: -Math.cos(aimYaw) * cosP,
+          };
+        } else {
+          aim = computePlayerAimDir(sim, render.getCameraPose());
+        }
 
         const moveX = input.moveX();
         const moveZ = input.moveZ();
         const attacking = input.isAttacking();
         const special = input.isSpecialPressed();
+        const interact = input.isInteractPressed();
         if (
           sim.player.alive &&
-          (Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1 || attacking || special)
+          (Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1 || attacking || special || interact)
         ) {
           movedOrActedThisMatch = true;
         }
+
+        const wasHitStop = sim.hitStopTimer > 0;
 
         stepSimulation(
           sim,
@@ -587,18 +640,35 @@ async function start() {
             moveX,
             moveZ,
             jump: input.jump(),
-            aimYaw: input.yaw,
+            aimYaw,
             aimDirX: aim.x,
             aimDirY: aim.y,
             aimDirZ: aim.z,
             attack: attacking,
             block: input.isBlocking(),
             special,
+            interact,
           },
           FIXED_STEP
         );
 
-        input.consumeActionBuffers();
+        if (!wasHitStop) {
+          input.consumeActionBuffers();
+
+          const ballistaAfter =
+            sim.player.alive && sim.player.occupiedBallistaId !== null
+              ? sim.ballistas.find((b) => b.id === sim.player.occupiedBallistaId) ?? null
+              : null;
+
+          if (ballistaAfter) {
+            input.yaw = ballistaAfter.yaw;
+            input.pitch = 0;
+          } else if (ballistaBefore) {
+            input.yaw = ballistaBefore.yaw;
+            input.pitch = clamp(-ballistaBefore.pitch, PITCH_MIN, PITCH_MAX);
+          }
+        }
+
         accumulator -= FIXED_STEP;
         steps++;
       }

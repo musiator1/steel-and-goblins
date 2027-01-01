@@ -1,4 +1,4 @@
-import type { MapId, Vec3 } from '../types';
+import type { MapId, Team, Vec3 } from '../types';
 
 export interface BoxBlock {
   cx: number;
@@ -54,6 +54,46 @@ export interface BoulderProp {
   rotX: number;
   rotY: number;
   rotZ: number;
+}
+
+export interface LadderDef {
+  x: number;          // środek drabiny przy licu ściany
+  z: number;
+  bottomY: number;    // dół drabiny (poziom podłogi)
+  topY: number;       // szczyt drabiny (poziom platformy/muru)
+  normalX: number;    // wektor jednostkowy OD ściany w stronę gracza
+  normalZ: number;
+  halfWidth: number;  // połowa szerokości drabiny (np. 0.75 m)
+  reach?: number;     // zasięg chwytu przed drabiną (dom. LADDER_DEFAULT_REACH)
+  exitForward?: number; // doskok na szczyt w głąb platformy (dom. LADDER_DEFAULT_EXIT_FORWARD)
+}
+
+export interface CatapultDef {
+  team?: Team;
+  x: number;
+  y: number;          // wysokość podłoża pod katapultą
+  z: number;
+  facingYaw: number;  // orientacja wizualna (jak w step.ts: 0 = -Z)
+  landing: Vec3;      // stały punkt lądowania blisko środka mapy
+  arcHeight?: number; // wysokość paraboli ponad wyższym z punktów start/cel
+  cooldown?: number;
+}
+
+export interface BallistaDef {
+  team?: Team;        // tylko kolor/sztandar; wejść może gracz dowolnej drużyny
+  x: number;
+  y: number;          // wysokość podłoża/platformy pod balistą
+  z: number;
+  baseYaw: number;    // domyślny kierunek strzału (0 = -Z)
+  yawHalfArc?: number; // ograniczenie obrotu +/- (kluczowe dla Protect the King)
+  reloadTime?: number;
+}
+
+export interface ExplosiveBarrelDef {
+  x: number;
+  y: number;          // wysokość podłoża pod beczką (dół beczki)
+  z: number;
+  respawnTime?: number;
 }
 
 export interface TerrainBuffers {
@@ -115,6 +155,10 @@ export interface MapData {
   cylinders: CylinderBlock[];
   trees: TreeProp[];
   boulders: BoulderProp[];
+  ladders?: LadderDef[];
+  catapults?: CatapultDef[];
+  ballistas?: BallistaDef[];
+  explosiveBarrels?: ExplosiveBarrelDef[];
   swamps?: SwampZone[];
   waterHazard?: WaterHazard;
   atmosphere?: MapAtmosphere;

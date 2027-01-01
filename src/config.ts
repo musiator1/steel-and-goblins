@@ -83,6 +83,46 @@ export const MAGE_FROST_CHILL_DURATION = 3.2;
 export const MAGE_FROST_CHILL_BLOCKED_DURATION = 1.8;
 export const MAGE_FROST_CHILL_SPEED_MULT = 0.48;
 
+// Interactive map objects
+export const LADDER_CLIMB_SPEED = 5.4;
+export const LADDER_DESCEND_SPEED = 4.0;
+export const LADDER_CLIMB_DOT_THRESHOLD = 0.35;
+export const LADDER_DEFAULT_REACH = 1.05;
+export const LADDER_DEFAULT_EXIT_FORWARD = 0.95;
+
+export const CATAPULT_GRAVITY = 15.0; // zgodne z grawitacją świata Rapier
+export const CATAPULT_INTERACT_RADIUS = 2.8;
+export const CATAPULT_COOLDOWN = 14.0;
+export const CATAPULT_ARC_HEIGHT = 12.0;
+export const CATAPULT_AIR_CONTROL_SPEED = 4.5;
+export const CATAPULT_ARM_ANIM_DURATION = 0.65;
+
+export const BALLISTA_INTERACT_RADIUS = 2.5;
+export const BALLISTA_SEAT_BACK = 1.15;
+export const BALLISTA_MUZZLE_FORWARD = 1.25;
+export const BALLISTA_MUZZLE_HEIGHT = 1.15;
+export const BALLISTA_DEFAULT_YAW_HALF_ARC = Math.PI / 3; // +/- 60°
+export const BALLISTA_ELEV_MIN = -0.6;
+export const BALLISTA_ELEV_MAX = 0.42;
+export const BALLISTA_RELOAD_TIME = 1.85;
+export const BALLISTA_BOLT_SPEED = 56;
+export const BALLISTA_BOLT_GRAVITY = 2.6;
+export const BALLISTA_BOLT_LIFE = 1.6;
+export const BALLISTA_BOLT_RADIUS = 0.24;
+export const BALLISTA_BOLT_DAMAGE = 95;
+export const BALLISTA_BOLT_GUARD_DAMAGE = GUARD_MAX;
+export const BALLISTA_BOLT_KNOCKBACK = 13.0;
+
+export const BARREL_RADIUS = 0.48;
+export const BARREL_HEIGHT = 1.05;
+export const BARREL_BLAST_RADIUS = 5.4;
+export const BARREL_DAMAGE = 55;
+export const BARREL_GUARD_DAMAGE = GUARD_MAX;
+export const BARREL_KNOCKBACK_H = 11.5;
+export const BARREL_KNOCKBACK_Y = 9.8;
+export const BARREL_AIR_CONTROL_SPEED = 2.6;
+export const BARREL_RESPAWN_TIME = 30.0;
+
 // Player-only out-of-combat HP regeneration & kill assist window
 export const PLAYER_REGEN_DELAY = 4.0;
 export const PLAYER_REGEN_RATE = 10;
@@ -200,7 +240,7 @@ export const ROLE_STATS: Record<Role, RoleStats> = {
     specialCooldown: 0.6, // real cost is retrieving or waiting 5s for the spear
     guardHitDamage: 18,
   },
-archer: {
+  archer: {
     label: 'Archer',
     specialLabel: 'VOLLEY',
     maxHp: 80,

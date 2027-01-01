@@ -1,25 +1,28 @@
 import * as THREE from 'three';
 import type { BoxBlock, MapData, TreeProp } from '../types';
 import type { MapVisual } from '../visualTypes';
+import { band, clamp01, createSeededRng, hash2D, lerp, smoothstep } from '../shared/math';
 import {
-  band,
-  clamp01,
-  createSeededRng,
-  hash2D,
-  lerp,
-  smoothstep,
-  streamCenterZAt,
-} from './data';
+  makeFabricTexture,
+  makeRoofTileTexture,
+  scaleBoxUVs,
+  scaleCylinderSideUVs,
+} from '../shared/textures';
+import {
+  createAnimRegistry,
+  createMatrixCollector,
+  createPropsKit,
+  createResourceTracker,
+  createTerrainGeometry,
+  finalizeMapVisual,
+} from '../shared/visualKit';
+import { streamCenterZAt } from './data';
 import {
   makeCaptureRingTexture,
   makeCobbleTexture,
-  makeFabricTexture,
   makeGrassNoiseTexture,
-  makeRoofTexture,
   makeStoneTexture,
   makeWoodPlankTexture,
-  scaleBoxUVs,
-  scaleCylinderSideUVs,
 } from './textures';
 
 // Kępa 5 opadających liści paproci w jednej małej geometrii
@@ -59,34 +62,19 @@ function buildFernGeometry(): THREE.BufferGeometry {
 
 export function buildForestValleyVisual(map: MapData): MapVisual {
   const group = new THREE.Group();
-  const geometries: THREE.BufferGeometry[] = [];
-  const materials: THREE.Material[] = [];
-  const textures: THREE.Texture[] = [];
+  const tracker = createResourceTracker(group);
+  const anim = createAnimRegistry();
+  const props = createPropsKit(group, tracker, anim);
 
-  const animatedFlags: Array<{ mesh: THREE.Object3D; baseRotY: number; phase: number; amp: number }> = [];
-  const animatedFlames: Array<{ mesh: THREE.Mesh; baseScaleY: number; phase: number }> = [];
-  const flickerLights: Array<{ light: THREE.PointLight; baseIntensity: number; phase: number }> = [];
-
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    geometries.push(g);
-    return g;
-  };
-  const trackMat = <T extends THREE.Material>(m: T): T => {
-    materials.push(m);
-    return m;
-  };
-  const trackTex = <T extends THREE.Texture>(t: T): T => {
-    textures.push(t);
-    return t;
-  };
+  const { trackGeo, trackMat, trackTex } = tracker;
 
   // Tekstury
   const grassTex = trackTex(makeGrassNoiseTexture());
   const stoneTex = trackTex(makeStoneTexture());
   const cobbleTex = trackTex(makeCobbleTexture());
   const plankTex = trackTex(makeWoodPlankTexture());
-  const roofBlueTex = trackTex(makeRoofTexture('#2f5282', '#1d3454', 601));
-  const roofRedTex = trackTex(makeRoofTexture('#8c2f34', '#5c1b20', 602));
+  const roofBlueTex = trackTex(makeRoofTileTexture('#2f5282', '#1d3454', 601));
+  const roofRedTex = trackTex(makeRoofTileTexture('#8c2f34', '#5c1b20', 602));
   const ringTex = trackTex(makeCaptureRingTexture());
 
   const tentTexList = [
@@ -206,101 +194,94 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     trackMat(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, side: THREE.DoubleSide }))
   );
 
-  // Wspólne geometrie pomocnicze
-  const unitBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const flameOuterGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.56, 6));
-  const flameInnerGeo = trackGeo(new THREE.ConeGeometry(0.1, 0.34, 5));
-  const pennantGeo = trackGeo(new THREE.PlaneGeometry(1.5, 0.52));
-  pennantGeo.translate(0.75, 0, 0);
+  // Wspólne geometrie pomocnicze dla specyfiki tej mapy
   const mossPadGeo = trackGeo(new THREE.DodecahedronGeometry(0.5, 0));
+  const torchCupGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.09, 0.18, 6));
+  const gateBarGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.05, 1.0, 5));
+  const logTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.9, 1.04, 1.0, 8));
+  logTrunkGeo.rotateZ(Math.PI / 2);
+  const logEndGeo = trackGeo(new THREE.CylinderGeometry(0.84, 0.84, 0.06, 8));
+  logEndGeo.rotateZ(Math.PI / 2);
+  const logSnagGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.14, 0.85, 6));
+  const stumpBodyGeo = trackGeo(new THREE.CylinderGeometry(0.88, 1.18, 1.0, 9));
+  const stumpCutGeo = trackGeo(new THREE.CylinderGeometry(0.8, 0.8, 0.05, 9));
 
-  // Zbieracz merlonów (blanków zamkowych) do jednego InstancedMesh
-  const merlonMatrices: THREE.Matrix4[] = [];
-  const dummy = new THREE.Object3D();
-  const pushMerlon = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rotY = 0) => {
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, rotY, 0);
-    dummy.scale.set(sx, sy, sz);
-    dummy.updateMatrix();
-    merlonMatrices.push(dummy.matrix.clone());
-  };
-
-  // Zbieracz zaostrzonych pali palisady goblinów do jednego InstancedMesh
-  const stakeMatrices: THREE.Matrix4[] = [];
-  const pushStake = (x: number, y: number, z: number, h: number, rotX: number, rotY: number, rotZ = 0) => {
-    dummy.position.set(x, y + h * 0.42, z);
-    dummy.rotation.set(rotX, rotY, rotZ);
-    dummy.scale.set(0.16, h, 0.16);
-    dummy.updateMatrix();
-    stakeMatrices.push(dummy.matrix.clone());
-  };
+  // Zbieracze macierzy dla InstancedMesh
+  const merlons = createMatrixCollector();
+  const stakes = createMatrixCollector();
 
   // Miejsca pod kępy paproci i grzybki
   const fernSpots: Array<{ x: number; y: number; z: number; s: number; rotY: number }> = [];
   const mushroomSpots: Array<{ x: number; y: number; z: number; s: number; alt: boolean }> = [];
 
-  // Pomocnik do pochodni / małych płomieni
   const addFlame = (x: number, y: number, z: number, scale = 1.0, phase = 0) => {
-    const outer = new THREE.Mesh(flameOuterGeo, matFlameOuter);
-    outer.position.set(x, y + 0.25 * scale, z);
-    outer.scale.setScalar(scale);
-    const inner = new THREE.Mesh(flameInnerGeo, matFlameInner);
-    inner.position.set(x, y + 0.19 * scale, z);
-    inner.scale.setScalar(scale);
-    group.add(outer, inner);
-    animatedFlames.push({ mesh: outer, baseScaleY: scale, phase });
-    animatedFlames.push({ mesh: inner, baseScaleY: scale * 1.05, phase: phase + 1.3 });
+    props.addFlame(x, y, z, {
+      outerMat: matFlameOuter,
+      innerMat: matFlameInner,
+      scale,
+      phase,
+    });
   };
 
   const addTorchOnWall = (x: number, y: number, z: number, normalZ: number, phase: number) => {
-    const holder = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.45, 0.14)), matIron);
+    const holder = new THREE.Mesh(props.unitBoxGeo, matIron);
+    holder.scale.set(0.14, 0.45, 0.14);
     holder.position.set(x, y, z);
     holder.rotation.x = normalZ * 0.28;
-    const cup = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.09, 0.18, 6)), matIron);
+    const cup = new THREE.Mesh(torchCupGeo, matIron);
     cup.position.set(x, y + 0.24, z + normalZ * 0.07);
     group.add(holder, cup);
     addFlame(x, y + 0.3, z + normalZ * 0.07, 0.72, phase);
   };
 
   const addBrazier = (x: number, y: number, z: number, scale = 1.0, withLight = false, phase = 0) => {
-    const base = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.32 * scale, 0.42 * scale, 0.75 * scale, 8)),
-      matDarkStone
-    );
-    base.position.set(x, y + 0.375 * scale, z);
-    base.castShadow = true;
-    base.receiveShadow = true;
-    const bowl = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.46 * scale, 0.28 * scale, 0.34 * scale, 8)),
-      matIron
-    );
-    bowl.position.set(x, y + 0.85 * scale, z);
-    group.add(base, bowl);
-    addFlame(x, y + 0.96 * scale, z, 1.05 * scale, phase);
-    if (withLight) {
-      const pt = new THREE.PointLight(0xff9b3d, 2.2, 16, 1.6);
-      pt.position.set(x, y + 1.55 * scale, z);
-      group.add(pt);
-      flickerLights.push({ light: pt, baseIntensity: 2.2, phase });
-    }
+    props.addBrazier(x, y, z, {
+      plinthMat: matDarkStone,
+      bowlMat: matIron,
+      outerFlameMat: matFlameOuter,
+      innerFlameMat: matFlameInner,
+      scale,
+      plinthRadiusScale: 0.88,
+      plinthHeight: 0.75,
+      bowlRadiusScale: 0.89,
+      bowlHeight: 0.34,
+      bowlYOffset: 0.85,
+      flameYOffset: 0.96,
+      flameScale: 1.05,
+      phase,
+      light: withLight
+        ? { color: 0xff9b3d, intensity: 2.2, distance: 16, decay: 1.6, yOffset: 1.55 }
+        : undefined,
+    });
   };
 
-  const addPennant = (x: number, y: number, z: number, poleH: number, mat: THREE.Material, phase: number, dir = 1) => {
-    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.07, poleH, 6)), matLog);
-    pole.position.set(x, y + poleH * 0.5, z);
-    const finial = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.11, 6, 6)), matGold);
-    finial.position.set(x, y + poleH + 0.05, z);
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y + poleH - 0.32, z);
-    const flag = new THREE.Mesh(pennantGeo, mat);
-    flag.rotation.y = dir > 0 ? 0 : Math.PI;
-    pivot.add(flag);
-    group.add(pole, finial, pivot);
-    animatedFlags.push({ mesh: pivot, baseRotY: dir > 0 ? 0 : Math.PI * 0.15, phase, amp: 0.24 });
+  const addPennant = (
+    x: number,
+    y: number,
+    z: number,
+    poleH: number,
+    mat: THREE.Material,
+    phase: number,
+    dir = 1
+  ) => {
+    props.addPennant(x, y, z, poleH, {
+      poleMat: matLog,
+      flagMat: mat,
+      finialMat: matGold,
+      poleRadius: 0.07,
+      finialRadius: 0.11,
+      flagWidth: 1.5,
+      flagHeight: 0.52,
+      flagOffsetFromTop: 0.32,
+      dir,
+      negBaseRotY: Math.PI * 0.15,
+      amp: 0.24,
+      phase,
+    });
   };
 
   // ---------- 1. Kolorowy teren z vertex colors (bez szarych klifów) ----------
-  const { positions, uvs, indices } = map.terrain;
+  const { positions } = map.terrain;
   const vCount = positions.length / 3;
   const colors = new Float32Array(vCount * 3);
   const cTmp = new THREE.Color();
@@ -368,14 +349,7 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     colors[i * 3 + 2] = clamp01(cTmp.b * lum);
   }
 
-  const terrainGeo = trackGeo(new THREE.BufferGeometry());
-  terrainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  terrainGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  terrainGeo.setIndex(new THREE.BufferAttribute(indices, 1));
-  terrainGeo.computeVertexNormals();
-
-  const terrainMesh = new THREE.Mesh(terrainGeo, matTerrain);
+  const terrainMesh = new THREE.Mesh(createTerrainGeometry(tracker, map.terrain, colors), matTerrain);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
@@ -416,137 +390,34 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   waterMesh.receiveShadow = true;
   group.add(waterMesh);
 
-  // ---------- 3. Namioty wioski goblinów ----------
+  // ---------- 3. Namioty wioski goblinów i powalone kłody ----------
   const buildGoblinTent = (b: BoxBlock, tentIndex: number) => {
-    const g = new THREE.Group();
-    const groundY = map.getHeight(b.cx, b.cz);
-    g.position.set(b.cx, groundY, b.cz);
-    g.rotation.y = b.rotY ?? 0;
-
-    const halfW = b.sx * 0.5;
-    const halfD = b.sz * 0.5;
-    const wallH = 1.15;
-    const roofPeak = 2.35;
-    const eaveX = 0.28;
-    const eaveZ = 0.38;
-    const fabricMat = tentMats[tentIndex % tentMats.length];
-
-    const baseWallGeo = trackGeo(new THREE.BoxGeometry(b.sx - 0.16, wallH, b.sz - 0.16));
-    const baseWall = new THREE.Mesh(baseWallGeo, fabricMat);
-    baseWall.position.y = wallH * 0.5;
-    baseWall.castShadow = true;
-    baseWall.receiveShadow = true;
-    g.add(baseWall);
-
-    const poleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.1, wallH + 0.35, 6));
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const p = new THREE.Mesh(poleGeo, matLog);
-        p.position.set(sx * (halfW - 0.08), (wallH + 0.2) * 0.5, sz * (halfD - 0.08));
-        p.castShadow = true;
-        g.add(p);
-      }
-    }
-
-    const roofShape = new THREE.Shape();
-    roofShape.moveTo(-(halfW + eaveX), 0);
-    roofShape.quadraticCurveTo(-halfW * 0.42, roofPeak * 0.36, 0, roofPeak);
-    roofShape.quadraticCurveTo(halfW * 0.42, roofPeak * 0.36, halfW + eaveX, 0);
-    roofShape.closePath();
-
-    const roofDepth = b.sz + eaveZ * 2;
-    const roofGeo = trackGeo(new THREE.ExtrudeGeometry(roofShape, { depth: roofDepth, bevelEnabled: false }));
-    roofGeo.translate(0, 0, -roofDepth * 0.5);
-    const roofMesh = new THREE.Mesh(roofGeo, fabricMat);
-    roofMesh.position.y = wallH - 0.08;
-    roofMesh.castShadow = true;
-    roofMesh.receiveShadow = true;
-    g.add(roofMesh);
-
-    const patchMat = tentMats[(tentIndex + 2) % tentMats.length];
-    const patchSlope = Math.atan2(roofPeak, halfW + eaveX) * 0.85;
-    const patch = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.05, 0.78)), patchMat);
-    const sideSign = tentIndex % 2 === 0 ? -1 : 1;
-    patch.position.set(sideSign * 1.15, wallH + roofPeak * 0.38, -0.35);
-    patch.rotation.z = sideSign * -patchSlope;
-    g.add(patch);
-
-    const ridgeBeam = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.065, 0.065, roofDepth + 0.55, 6)),
-      matLog
-    );
-    ridgeBeam.rotation.x = Math.PI / 2;
-    ridgeBeam.position.set(0, wallH + roofPeak - 0.14, 0);
-    g.add(ridgeBeam);
-
-    for (const endZ of [-1, 1]) {
-      for (const tilt of [-1, 1]) {
-        const crossPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.065, 1.3, 5)), matLog);
-        crossPole.position.set(tilt * 0.24, wallH + roofPeak + 0.1, endZ * (halfD + eaveZ - 0.02));
-        crossPole.rotation.z = tilt * 0.42;
-        g.add(crossPole);
-      }
-    }
-
-    const doorW = 1.65;
-    const doorH = 1.62;
-    const doorRecess = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW, doorH, 0.14)), matDarkCanvas);
-    doorRecess.position.set(0, doorH * 0.5, halfD - 0.04);
-    g.add(doorRecess);
-
-    const lintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW + 0.45, 0.14, 0.26)), matLog);
-    lintel.position.set(0, doorH + 0.04, halfD + 0.04);
-    g.add(lintel);
-    for (const sx of [-1, 1]) {
-      const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.075, 0.085, doorH + 0.2, 6)), matLog);
-      post.position.set(sx * (doorW * 0.5 + 0.12), doorH * 0.5, halfD + 0.06);
-      const flap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, doorH * 0.9, 0.08)), patchMat);
-      flap.position.set(sx * (doorW * 0.5 + 0.05), doorH * 0.48, halfD + 0.1);
-      flap.rotation.z = sx * -0.18;
-      g.add(post, flap);
-    }
-
-    const stakeGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.05, 0.36, 5));
-    for (const sx of [-1, 1]) {
-      for (const sz of [-0.9, 0.9]) {
-        const stake = new THREE.Mesh(stakeGeo, matLog);
-        stake.position.set(sx * (halfW + 0.72), 0.14, sz);
-        stake.rotation.z = sx * -0.35;
-        const rope = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 1.15, 4)), matRope);
-        rope.position.set(sx * (halfW + 0.44), 0.62, sz);
-        rope.rotation.z = sx * 0.55;
-        g.add(stake, rope);
-      }
-    }
-
-    const poleTopY = wallH + roofPeak;
-    const flagMat = tentIndex % 2 === 0 ? matGoblinFlag : matGoblinFlagAlt;
-    const miniPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.035, 0.04, 1.1, 5)), matLog);
-    miniPole.position.set(0, poleTopY + 0.42, 0.25);
-    const pivot = new THREE.Group();
-    pivot.position.set(0, poleTopY + 0.78, 0.25);
-    const fMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.38)), flagMat);
-    fMesh.position.x = 0.46;
-    pivot.add(fMesh);
-    g.add(miniPole, pivot);
-    animatedFlags.push({ mesh: pivot, baseRotY: Math.PI * 0.25 * tentIndex, phase: tentIndex * 1.4, amp: 0.32 });
-
-    group.add(g);
-
-    const rot = b.rotY ?? 0;
-    const sinR = Math.sin(rot);
-    const cosR = Math.cos(rot);
-    for (let s = -3; s <= 3; s++) {
-      const lx = s * 0.76;
-      const lz = -(halfD + 0.75) - (s % 2 === 0 ? 0.1 : 0);
-      const wx = b.cx + lx * cosR + lz * sinR;
-      const wz = b.cz - lx * sinR + lz * cosR;
-      const wy = map.getHeight(wx, wz);
-      pushStake(wx, wy - 0.1, wz, 2.0 + (Math.abs(s) % 2) * 0.42, -0.18 * cosR, rot, 0.18 * sinR);
-    }
+    props.buildGoblinTent(b, tentIndex, {
+      baseY: map.getHeight(b.cx, b.cz),
+      fabricMat: tentMats[tentIndex % tentMats.length],
+      patchMat: tentMats[(tentIndex + 2) % tentMats.length],
+      logMat: matLog,
+      ropeMat: matRope,
+      darkCanvasMat: matDarkCanvas,
+      flagMat: tentIndex % 2 === 0 ? matGoblinFlag : matGoblinFlagAlt,
+      guyStakes: true,
+      flagBaseRotY: Math.PI * 0.25 * tentIndex,
+      flagPhase: tentIndex * 1.4,
+      palisade: {
+        halfCount: 3,
+        spacing: 0.76,
+        tilt: 0.18,
+        offsetZ: 0.75,
+        altOffsetZ: 0.1,
+        baseY: (wx, wz) => map.getHeight(wx, wz) - 0.1,
+        heightFn: (s) => 2.0 + (Math.abs(s) % 2) * 0.42,
+        pushStake: (wx, wy, wz, h, rotX, rotY, rotZ) =>
+          stakes.push(wx, wy + h * 0.42, wz, 0.16, h, 0.16, rotX, rotY, rotZ),
+      },
+    });
   };
 
-  // Pomocnik do powalonych pni wewnątrz lasu (pokrywają 1:1 collider BoxBlock)
+  // Powalone pnie wewnątrz lasu (pokrywają 1:1 collider BoxBlock)
   const buildFallenLog = (b: BoxBlock, idx: number) => {
     const g = new THREE.Group();
     g.position.set(b.cx, b.cy, b.cz);
@@ -555,26 +426,24 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     const r = Math.min(b.sy, b.sz) * 0.52;
     const len = b.sx * 0.98;
 
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(r * 0.9, r * 1.04, len, 8));
-    trunkGeo.rotateZ(Math.PI / 2);
-    const trunk = new THREE.Mesh(trunkGeo, matLog);
+    const trunk = new THREE.Mesh(logTrunkGeo, matLog);
+    trunk.scale.set(len, r, r);
     trunk.castShadow = true;
     trunk.receiveShadow = true;
     g.add(trunk);
 
     // Jasne ścięte/złamane czoła kłody
-    const endGeo = trackGeo(new THREE.CylinderGeometry(r * 0.84, r * 0.84, 0.06, 8));
-    endGeo.rotateZ(Math.PI / 2);
     for (const dir of [-1, 1]) {
-      const cap = new THREE.Mesh(endGeo, matHeartwood);
+      const cap = new THREE.Mesh(logEndGeo, matHeartwood);
+      const yzScale = r * (dir > 0 ? 0.86 : 0.98);
       cap.position.x = dir * (len * 0.5 - 0.01);
-      cap.scale.set(1, dir > 0 ? 0.86 : 0.98, dir > 0 ? 0.86 : 0.98);
+      cap.scale.set(1, yzScale, yzScale);
       g.add(cap);
     }
 
     // Złamana boczna gałąź (sęk)
     const snagDir = idx % 2 === 0 ? 1 : -1;
-    const snag = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.14, 0.85, 6)), matLog);
+    const snag = new THREE.Mesh(logSnagGeo, matLog);
     snag.position.set(snagDir * len * 0.18, r * 0.58, snagDir * r * 0.55);
     snag.rotation.set(snagDir * 0.65, 0.25, -snagDir * 0.32);
     snag.castShadow = true;
@@ -631,10 +500,10 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       group.add(mesh);
 
       if (!b.style && Math.abs(b.cz) >= 14 && Math.abs(b.cz) <= 38) {
-        const curbMat = matStoneTrim;
         for (const sx of [-1, 1]) {
-          const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.24, b.sz)), curbMat);
-          curb.position.set(sx * (b.sx * 0.5 + 0.18), b.cy + 0.04, b.cz);
+          const curb = new THREE.Mesh(props.unitBoxGeo, matStoneTrim);
+          curb.scale.set(0.42, 0.24, b.sz);
+          curb.position.set(b.cx + sx * (b.sx * 0.5 + 0.18), b.cy + 0.04, b.cz);
           if (b.rotX) curb.rotation.x = b.rotX;
           curb.receiveShadow = true;
           group.add(curb);
@@ -653,12 +522,14 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       group.add(bridgeMesh);
 
       for (const sz of [-1, 1]) {
-        const abut = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(b.sx + 0.6, 1.0, 1.4)), matDarkStone);
+        const abut = new THREE.Mesh(props.unitBoxGeo, matDarkStone);
+        abut.scale.set(b.sx + 0.6, 1.0, 1.4);
         abut.position.set(b.cx, b.cy - 0.55, b.cz + sz * (b.sz * 0.5 - 0.5));
         group.add(abut);
       }
       for (const sx of [-3.2, 0, 3.2]) {
-        const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.42, b.sz + 0.4)), matLog);
+        const beam = new THREE.Mesh(props.unitBoxGeo, matLog);
+        beam.scale.set(0.48, 0.42, b.sz + 0.4);
         beam.position.set(b.cx + sx, b.cy - 0.36, b.cz);
         group.add(beam);
       }
@@ -666,12 +537,14 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     }
 
     if (b.style === 'bridge_rail') {
-      const railBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.68, 0.38, b.sz)), matDarkStone);
+      const railBase = new THREE.Mesh(props.unitBoxGeo, matDarkStone);
+      railBase.scale.set(0.68, 0.38, b.sz);
       railBase.position.set(b.cx, b.cy - 0.42, b.cz);
       railBase.castShadow = true;
       group.add(railBase);
 
-      const topRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.18, b.sz - 0.2)), matLog);
+      const topRail = new THREE.Mesh(props.unitBoxGeo, matLog);
+      topRail.scale.set(0.32, 0.18, b.sz - 0.2);
       topRail.position.set(b.cx, b.cy + 0.32, b.cz);
       topRail.castShadow = true;
       group.add(topRail);
@@ -679,10 +552,8 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       for (const pz of [-4.2, -1.4, 1.4, 4.2]) {
         const isEnd = Math.abs(pz) > 3.5;
         const postH = isEnd ? 1.55 : 0.95;
-        const post = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.44, postH, 0.44)),
-          isEnd ? matDarkStone : matLog
-        );
+        const post = new THREE.Mesh(props.unitBoxGeo, isEnd ? matDarkStone : matLog);
+        post.scale.set(0.44, postH, 0.44);
         post.position.set(b.cx, b.cy - 0.25 + postH * 0.5, b.cz + pz);
         post.castShadow = true;
         group.add(post);
@@ -709,8 +580,8 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
         addPennant(b.cx - 2.2, topY, b.cz + 3.2, 4.2, matGoblinFlagAlt, 3.2, 1);
       } else if (b.style === 'parapet') {
         const topY = b.cy + b.sy * 0.5;
-        pushMerlon(b.cx, topY + 0.35, b.cz - 0.9, 1.3, 0.7, 1.0, b.rotY ?? 0);
-        pushMerlon(b.cx, topY + 0.35, b.cz + 0.9, 1.3, 0.7, 1.0, b.rotY ?? 0);
+        merlons.push(b.cx, topY + 0.35, b.cz - 0.9, 1.3, 0.7, 1.0, 0, b.rotY ?? 0, 0);
+        merlons.push(b.cx, topY + 0.35, b.cz + 0.9, 1.3, 0.7, 1.0, 0, b.rotY ?? 0, 0);
       }
       continue;
     }
@@ -732,7 +603,8 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     const faceDir = b.cz > 0 ? -1 : 1;
 
     if (b.kind === 'wall') {
-      const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(b.sx + 0.28, 0.42, b.sz + 0.28)), matStoneTrim);
+      const trim = new THREE.Mesh(props.unitBoxGeo, matStoneTrim);
+      trim.scale.set(b.sx + 0.28, 0.42, b.sz + 0.28);
       trim.position.set(b.cx, topY - 0.18, b.cz);
       group.add(trim);
 
@@ -740,21 +612,23 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
         const count = Math.max(2, Math.floor(b.sx / 2.2));
         for (let i = 0; i < count; i++) {
           const lx = count === 1 ? 0 : lerp(-b.sx * 0.5 + 0.9, b.sx * 0.5 - 0.9, i / (count - 1));
-          pushMerlon(b.cx + lx, topY + 0.48, b.cz + faceDir * (b.sz * 0.5 - 0.28), 1.05, 0.92, 0.52);
+          merlons.pushPosScale(b.cx + lx, topY + 0.48, b.cz + faceDir * (b.sz * 0.5 - 0.28), 1.05, 0.92, 0.52);
         }
       } else {
         const count = Math.max(2, Math.floor(b.sz / 2.4));
         const outDir = b.cx > 0 ? 1 : -1;
         for (let i = 0; i < count; i++) {
           const lz = count === 1 ? 0 : lerp(-b.sz * 0.5 + 0.95, b.sz * 0.5 - 0.95, i / (count - 1));
-          pushMerlon(b.cx + outDir * (b.sx * 0.5 - 0.28), topY + 0.48, b.cz + lz, 0.52, 0.92, 1.05);
+          merlons.pushPosScale(b.cx + outDir * (b.sx * 0.5 - 0.28), topY + 0.48, b.cz + lz, 0.52, 0.92, 1.05);
         }
       }
 
       if (b.style === 'barbican') {
-        const shieldFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 2.35, 0.18)), matGold);
+        const shieldFrame = new THREE.Mesh(props.unitBoxGeo, matGold);
+        shieldFrame.scale.set(2.1, 2.35, 0.18);
         shieldFrame.position.set(b.cx, b.cy + 0.2, b.cz + faceDir * (b.sz * 0.5 + 0.08));
-        const shieldCore = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 2.0, 0.22)), bannerMat);
+        const shieldCore = new THREE.Mesh(props.unitBoxGeo, bannerMat);
+        shieldCore.scale.set(1.75, 2.0, 0.22);
         shieldCore.position.set(b.cx, b.cy + 0.2, b.cz + faceDir * (b.sz * 0.5 + 0.1));
         group.add(shieldFrame, shieldCore);
 
@@ -781,7 +655,8 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       keepRoof.castShadow = true;
       group.add(keepRoof);
 
-      const crest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(kDepth + 0.15, 0.36, 0.42)), matGold);
+      const crest = new THREE.Mesh(props.unitBoxGeo, matGold);
+      crest.scale.set(kDepth + 0.15, 0.36, 0.42);
       crest.position.set(b.cx, topY + gableH + 0.12, b.cz);
       group.add(crest);
       addPennant(b.cx - 5.2, topY + gableH, b.cz, 4.4, bannerMat, isBlue ? 0.2 : 1.7, 1);
@@ -799,15 +674,18 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
         group.add(turret, cone);
       }
 
-      const bigBanner = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 7.6, 0.14)), bannerMat);
+      const bigBanner = new THREE.Mesh(props.unitBoxGeo, bannerMat);
+      bigBanner.scale.set(3.8, 7.6, 0.14);
       bigBanner.position.set(b.cx, topY - 4.4, b.cz + faceDir * (b.sz * 0.5 + 0.14));
-      const bannerBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 0.24, 0.26)), matGold);
+      const bannerBar = new THREE.Mesh(props.unitBoxGeo, matGold);
+      bannerBar.scale.set(4.4, 0.24, 0.26);
       bannerBar.position.set(b.cx, topY - 0.65, b.cz + faceDir * (b.sz * 0.5 + 0.18));
       group.add(bigBanner, bannerBar);
 
       for (const wx of [-5.2, 5.2]) {
         for (const wy of [-2.4, -5.6]) {
-          const win = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 2.0, 0.18)), matWindow);
+          const win = new THREE.Mesh(props.unitBoxGeo, matWindow);
+          win.scale.set(1.3, 2.0, 0.18);
           win.position.set(b.cx + wx, topY + wy, b.cz + faceDir * (b.sz * 0.5 + 0.04));
           group.add(win);
         }
@@ -818,54 +696,37 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   // ---------- 5. Wieże, podesty Królów i krąg przejęcia ----------
   for (const c of map.cylinders) {
     if (c.kind === 'capture_ring') {
-      const ringDisc = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(c.radius, c.radius, c.height, 40)),
-        matCaptureRing
-      );
-      ringDisc.position.set(c.cx, c.cy, c.cz);
-      ringDisc.receiveShadow = true;
-      group.add(ringDisc);
+      props.buildCaptureRingBase(c, { disc: matCaptureRing }, {
+        segments: 40,
+        hearth: {
+          radius: 1.65,
+          emberRadius: 1.15,
+          height: 0.12,
+          y: 0.05,
+          hearthMat: matDarkStone,
+          emberMat: matFlameOuter,
+          segments: 12,
+        },
+      });
 
-      const rimStoneGeo = trackGeo(new THREE.BoxGeometry(1.15, 0.18, 0.55));
       for (let i = 0; i < 20; i++) {
         const a = (i / 20) * Math.PI * 2;
-        const st = new THREE.Mesh(rimStoneGeo, i % 3 === 0 ? matDarkStone : matMossStone);
+        const st = new THREE.Mesh(props.unitBoxGeo, i % 3 === 0 ? matDarkStone : matMossStone);
+        st.scale.set(1.15, 0.18, 0.55);
         st.position.set(Math.cos(a) * (c.radius + 0.12), c.cy + 0.04, Math.sin(a) * (c.radius + 0.12));
         st.rotation.y = -a + Math.PI * 0.5;
         st.receiveShadow = true;
         group.add(st);
       }
-
-      const hearth = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.65, 1.85, 0.12, 12)), matDarkStone);
-      hearth.position.set(0, 0.05, 0);
-      hearth.receiveShadow = true;
-      const embers = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.15, 1.15, 0.14, 12)), matFlameOuter);
-      embers.position.set(0, 0.06, 0);
-      group.add(hearth, embers);
       continue;
     }
 
     if (c.kind === 'dais') {
-      const isBlue = c.team === 'blue';
-      const base = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(c.radius + 0.45, c.radius + 0.7, 0.34, 16)),
-        matDarkStone
-      );
-      base.position.set(c.cx, c.cy - 0.1, c.cz);
-      base.receiveShadow = true;
-      const top = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(c.radius, c.radius + 0.15, c.height, 16)),
-        matStoneTrim
-      );
-      top.position.set(c.cx, c.cy, c.cz);
-      top.receiveShadow = true;
-      const ring = new THREE.Mesh(
-        trackGeo(new THREE.TorusGeometry(c.radius - 0.18, 0.1, 6, 32)),
-        isBlue ? matBannerBlue : matBannerRed
-      );
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(c.cx, c.cy + c.height * 0.5 + 0.02, c.cz);
-      group.add(base, top, ring);
+      props.buildKingDais(c, {
+        base: matDarkStone,
+        top: matStoneTrim,
+        ring: c.team === 'blue' ? matBannerBlue : matBannerRed,
+      });
       continue;
     }
 
@@ -901,14 +762,16 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     const merlonCount = 8;
     for (let i = 0; i < merlonCount; i++) {
       const a = (i / merlonCount) * Math.PI * 2;
-      pushMerlon(
+      merlons.push(
         c.cx + Math.cos(a) * (c.radius + 0.2),
         topY + 0.8,
         c.cz + Math.sin(a) * (c.radius + 0.2),
         0.72,
         0.78,
         0.48,
-        -a + Math.PI * 0.5
+        0,
+        -a + Math.PI * 0.5,
+        0
       );
     }
 
@@ -920,12 +783,14 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
 
     addPennant(c.cx, topY + 0.9 + coneH, c.cz, 2.4, bannerMat, c.cx * 0.2 + c.cz * 0.1, isBlue ? 1 : -1);
 
-    const slit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 1.45, 0.22)), matArrowSlit);
+    const slit = new THREE.Mesh(props.unitBoxGeo, matArrowSlit);
+    slit.scale.set(0.32, 1.45, 0.22);
     slit.position.set(c.cx, c.cy + 1.4, c.cz + faceDir * (c.radius + 0.04));
     group.add(slit);
 
     if (Math.abs(c.cx) < 15) {
-      const hangBanner = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 3.8, 0.1)), bannerMat);
+      const hangBanner = new THREE.Mesh(props.unitBoxGeo, bannerMat);
+      hangBanner.scale.set(1.4, 3.8, 0.1);
       hangBanner.position.set(c.cx, c.cy + 1.1, c.cz + faceDir * (c.radius + 0.14));
       group.add(hangBanner);
     }
@@ -947,20 +812,23 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     group.add(arch);
 
     for (let px = -7.2; px <= 7.2; px += 1.2) {
-      const bar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.05, 1.0, 5)), matIron);
+      const bar = new THREE.Mesh(gateBarGeo, matIron);
       bar.position.set(px, groundY + 7.45, gateZ + faceDir * 0.45);
       group.add(bar);
     }
-    const crossbar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16.0, 0.18, 0.2)), matIron);
+    const crossbar = new THREE.Mesh(props.unitBoxGeo, matIron);
+    crossbar.scale.set(16.0, 0.18, 0.2);
     crossbar.position.set(0, groundY + 7.72, gateZ + faceDir * 0.45);
     group.add(crossbar);
 
     for (let mx = -7.5; mx <= 7.5; mx += 2.5) {
-      pushMerlon(mx, groundY + 9.65, gateZ + faceDir * 1.15, 1.0, 0.85, 0.45);
+      merlons.pushPosScale(mx, groundY + 9.65, gateZ + faceDir * 1.15, 1.0, 0.85, 0.45);
     }
-    const gateShield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 1.8, 0.22)), bannerMat);
+    const gateShield = new THREE.Mesh(props.unitBoxGeo, bannerMat);
+    gateShield.scale.set(2.1, 1.8, 0.22);
     gateShield.position.set(0, groundY + 8.5, gateZ + faceDir * 1.5);
-    const gateTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 2.1, 0.18)), matGold);
+    const gateTrim = new THREE.Mesh(props.unitBoxGeo, matGold);
+    gateTrim.scale.set(2.4, 2.1, 0.18);
     gateTrim.position.set(0, groundY + 8.5, gateZ + faceDir * 1.46);
     group.add(gateTrim, gateShield);
 
@@ -969,73 +837,34 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   }
 
   // ---------- 7. Dodatki w wiosce goblinów (poza kręgiem walki) ----------
-  const addCrate = (x: number, y: number, z: number, s: number, rotY: number) => {
-    const c = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(s, s, s)), matWood);
-    c.position.set(x, y + s * 0.5, z);
-    c.rotation.y = rotY;
-    c.castShadow = true;
-    c.receiveShadow = true;
-    group.add(c);
-  };
-  const addBarrel = (x: number, y: number, z: number) => {
-    const b = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.32, 0.86, 8)), matLog);
-    b.position.set(x, y + 0.43, z);
-    b.castShadow = true;
-    const hoop = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.36, 0.03, 4, 10)), matIron);
-    hoop.rotation.x = Math.PI / 2;
-    hoop.position.set(x, y + 0.65, z);
-    group.add(b, hoop);
-  };
   const addCampfire = (x: number, z: number, withPot: boolean, withLight: boolean, phase: number) => {
-    const y = map.getHeight(x, z);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const st = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(0.24, 0)), matDarkStone);
-      st.position.set(x + Math.cos(a) * 0.85, y + 0.12, z + Math.sin(a) * 0.85);
-      st.scale.set(1.2, 0.7, 1.0);
-      group.add(st);
-    }
-    for (let i = 0; i < 3; i++) {
-      const lg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 1.25, 5)), matLog);
-      lg.position.set(x, y + 0.15, z);
-      lg.rotation.set(Math.PI * 0.44, (i * Math.PI) / 3, 0);
-      group.add(lg);
-    }
-    addFlame(x, y + 0.18, z, 1.15, phase);
-
-    if (withPot) {
-      for (let i = 0; i < 3; i++) {
-        const a = (i / 3) * Math.PI * 2 + 0.4;
-        const leg = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.055, 2.1, 5)), matLog);
-        leg.position.set(x + Math.cos(a) * 0.55, y + 0.9, z + Math.sin(a) * 0.55);
-        leg.rotation.set(Math.sin(a) * 0.38, 0, -Math.cos(a) * 0.38);
-        group.add(leg);
-      }
-      const pot = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.42, 8, 8)), matIron);
-      pot.position.set(x, y + 0.88, z);
-      pot.scale.set(1.0, 0.82, 1.0);
-      group.add(pot);
-    }
-    if (withLight) {
-      const pt = new THREE.PointLight(0xff8c2b, 3.0, 18, 1.5);
-      pt.position.set(x, y + 1.45, z);
-      group.add(pt);
-      flickerLights.push({ light: pt, baseIntensity: 3.0, phase });
-    }
+    props.addCampfire(x, map.getHeight(x, z), z, {
+      stoneMat: matDarkStone,
+      logMat: matLog,
+      ironMat: matIron,
+      outerFlameMat: matFlameOuter,
+      innerFlameMat: matFlameInner,
+      withPot,
+      flameScale: 1.15,
+      phase,
+      light: withLight
+        ? { color: 0xff8c2b, intensity: 3.0, distance: 18, decay: 1.5 }
+        : undefined,
+    });
   };
 
   addCampfire(-11.4, -11.4, true, true, 0.5);
   addCampfire(11.4, 11.4, false, true, 2.1);
 
   const cr1Y = map.getHeight(11.4, -11.8);
-  addCrate(11.4, cr1Y, -11.8, 0.82, 0.4);
-  addCrate(12.2, cr1Y, -11.1, 0.65, -0.3);
-  addBarrel(10.8, cr1Y, -10.8);
+  props.addCrate(11.4, cr1Y, -11.8, 0.82, 0.4, matWood);
+  props.addCrate(12.2, cr1Y, -11.1, 0.65, -0.3, matWood);
+  props.addBarrel(10.8, cr1Y, -10.8, matLog, matIron);
 
   const cr2Y = map.getHeight(-11.6, 11.2);
-  addBarrel(-11.6, cr2Y, 11.2);
-  addBarrel(-12.3, cr2Y, 11.9);
-  addCrate(-11.0, cr2Y, 12.1, 0.78, 0.65);
+  props.addBarrel(-11.6, cr2Y, 11.2, matLog, matIron);
+  props.addBarrel(-12.3, cr2Y, 11.9, matLog, matIron);
+  props.addCrate(-11.0, cr2Y, 12.1, 0.78, 0.65, matWood);
 
   const entryPosts: Array<[number, number, number]> = [
     [-5.8, -13.0, 0],
@@ -1046,27 +875,23 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   for (const [px, pz, idx] of entryPosts) {
     const py = map.getHeight(px, pz);
     addPennant(px, py, pz, 3.8, idx % 2 === 0 ? matGoblinFlag : matGoblinFlagAlt, idx * 1.1, px > 0 ? -1 : 1);
-    const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 0.1, 0.1)), matLog);
+    const arm = new THREE.Mesh(props.unitBoxGeo, matLog);
+    arm.scale.set(0.65, 0.1, 0.1);
     arm.position.set(px + (px > 0 ? -0.3 : 0.3), py + 2.75, pz);
     group.add(arm);
     addFlame(px + (px > 0 ? -0.58 : 0.58), py + 2.45, pz, 0.48, idx * 0.8);
   }
 
-  const merlonInst = new THREE.InstancedMesh(unitBoxGeo, matStone, merlonMatrices.length);
-  merlonInst.castShadow = true;
-  merlonInst.receiveShadow = true;
-  merlonMatrices.forEach((m, i) => merlonInst.setMatrixAt(i, m));
-  merlonInst.instanceMatrix.needsUpdate = true;
-  merlonInst.computeBoundingSphere();
-  group.add(merlonInst);
+  tracker.buildInstanced(props.unitBoxGeo, matStone, merlons.matrices, {
+    castShadow: true,
+    receiveShadow: true,
+  });
 
   const stakeGeo = trackGeo(new THREE.CylinderGeometry(0.08, 1.0, 1.0, 5));
-  const stakeInst = new THREE.InstancedMesh(stakeGeo, matLog, stakeMatrices.length);
-  stakeInst.castShadow = true;
-  stakeMatrices.forEach((m, i) => stakeInst.setMatrixAt(i, m));
-  stakeInst.instanceMatrix.needsUpdate = true;
-  stakeInst.computeBoundingSphere();
-  group.add(stakeInst);
+  tracker.buildInstanced(stakeGeo, matLog, stakes.matrices, {
+    castShadow: true,
+    receiveShadow: false,
+  });
 
   // ---------- 8. Rozdzielenie drzew (wnętrze, pniaki, gęsta ściana na obrzeżach) ----------
   const interiorPines: TreeProp[] = [];
@@ -1104,31 +929,24 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   ];
   const autumnPalette = [new THREE.Color('#9e682a'), new THREE.Color('#b05e2c')];
   const trunkColor = new THREE.Color('#5b3f28');
-  const colWork = new THREE.Color();
 
   // 8a. Sosny w środku lasu (wysoko uniesione korony pod kamerę TPP)
   if (interiorPines.length > 0) {
-    const nInt = interiorPines.length;
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, matTrunk, nInt);
-    const cLowInst = new THREE.InstancedMesh(canopyLowGeo, matCanopy, nInt);
-    const cMidInst = new THREE.InstancedMesh(canopyMidGeo, matCanopy, nInt);
-    const cTopInst = new THREE.InstancedMesh(canopyTopGeo, matCanopy, nInt);
-    trunkInst.castShadow = true;
-    trunkInst.receiveShadow = true;
-    cLowInst.castShadow = true;
-    cMidInst.castShadow = true;
+    const trunkM = createMatrixCollector();
+    const cLowM = createMatrixCollector();
+    const cMidM = createMatrixCollector();
+    const cTopM = createMatrixCollector();
+    const trunkCols: THREE.Color[] = [];
+    const cLowCols: THREE.Color[] = [];
+    const cMidCols: THREE.Color[] = [];
+    const cTopCols: THREE.Color[] = [];
 
     interiorPines.forEach((t, i) => {
       const hVal = hash2D(t.x, t.z);
       const isAutumn = hVal > 0.89;
 
-      dummy.position.set(t.x, t.y + t.trunkHeight * 0.5 - 0.45, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.trunkRadius, t.trunkHeight + 0.9, t.trunkRadius);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-      colWork.copy(trunkColor).offsetHSL(0, 0, (hVal - 0.5) * 0.08);
-      trunkInst.setColorAt(i, colWork);
+      trunkM.push(t.x, t.y + t.trunkHeight * 0.5 - 0.45, t.z, t.trunkRadius, t.trunkHeight + 0.9, t.trunkRadius, 0, t.rotY, 0);
+      trunkCols.push(trunkColor.clone().offsetHSL(0, 0, (hVal - 0.5) * 0.08));
 
       const baseCol = isAutumn
         ? autumnPalette[i % autumnPalette.length]
@@ -1137,46 +955,34 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       const yBase = t.y + t.trunkHeight * 0.72;
       const ch = t.canopyHeight;
 
-      dummy.position.set(t.x, yBase + ch * 0.22, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.canopyRadius * 1.05, ch, t.canopyRadius * 1.05);
-      dummy.updateMatrix();
-      cLowInst.setMatrixAt(i, dummy.matrix);
-      cLowInst.setColorAt(i, colWork.copy(baseCol).multiplyScalar(0.84));
+      cLowM.push(t.x, yBase + ch * 0.22, t.z, t.canopyRadius * 1.05, ch, t.canopyRadius * 1.05, 0, t.rotY, 0);
+      cLowCols.push(baseCol.clone().multiplyScalar(0.84));
 
-      dummy.position.set(t.x, yBase + ch * 0.54, t.z);
-      dummy.rotation.set(0, t.rotY + 0.6, 0);
-      dummy.scale.set(t.canopyRadius * 0.94, ch * 0.96, t.canopyRadius * 0.94);
-      dummy.updateMatrix();
-      cMidInst.setMatrixAt(i, dummy.matrix);
-      cMidInst.setColorAt(i, colWork.copy(baseCol));
+      cMidM.push(t.x, yBase + ch * 0.54, t.z, t.canopyRadius * 0.94, ch * 0.96, t.canopyRadius * 0.94, 0, t.rotY + 0.6, 0);
+      cMidCols.push(baseCol.clone());
 
-      dummy.position.set(t.x, yBase + ch * 0.84, t.z);
-      dummy.rotation.set(0, t.rotY + 1.2, 0);
-      dummy.scale.set(t.canopyRadius * 0.82, ch * 0.85, t.canopyRadius * 0.82);
-      dummy.updateMatrix();
-      cTopInst.setMatrixAt(i, dummy.matrix);
-      cTopInst.setColorAt(i, colWork.copy(baseCol).multiplyScalar(1.16));
+      cTopM.push(t.x, yBase + ch * 0.84, t.z, t.canopyRadius * 0.82, ch * 0.85, t.canopyRadius * 0.82, 0, t.rotY + 1.2, 0);
+      cTopCols.push(baseCol.clone().multiplyScalar(1.16));
     });
 
-    for (const inst of [trunkInst, cLowInst, cMidInst, cTopInst]) {
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      inst.computeBoundingSphere();
-      group.add(inst);
-    }
+    tracker.buildInstanced(trunkGeo, matTrunk, trunkM.matrices, { colors: trunkCols, castShadow: true, receiveShadow: true });
+    tracker.buildInstanced(canopyLowGeo, matCanopy, cLowM.matrices, { colors: cLowCols, castShadow: true, receiveShadow: false });
+    tracker.buildInstanced(canopyMidGeo, matCanopy, cMidM.matrices, { colors: cMidCols, castShadow: true, receiveShadow: false });
+    tracker.buildInstanced(canopyTopGeo, matCanopy, cTopM.matrices, { colors: cTopCols, castShadow: false, receiveShadow: false });
   }
 
   // 8b. Świerki obrzeżne (gęste, 4-poziomowe korony sięgające prawie ziemi)
   if (rimPines.length > 0) {
-    const nRim = rimPines.length;
-    const rTrunkInst = new THREE.InstancedMesh(trunkGeo, matTrunk, nRim);
-    const rTier0 = new THREE.InstancedMesh(canopyLowGeo, matCanopy, nRim);
-    const rTier1 = new THREE.InstancedMesh(canopyLowGeo, matCanopy, nRim);
-    const rTier2 = new THREE.InstancedMesh(canopyMidGeo, matCanopy, nRim);
-    const rTier3 = new THREE.InstancedMesh(canopyTopGeo, matCanopy, nRim);
-    rTier0.receiveShadow = true;
-    rTier1.castShadow = true;
+    const rTrunkM = createMatrixCollector();
+    const rT0M = createMatrixCollector();
+    const rT1M = createMatrixCollector();
+    const rT2M = createMatrixCollector();
+    const rT3M = createMatrixCollector();
+    const rTrunkCols: THREE.Color[] = [];
+    const rT0Cols: THREE.Color[] = [];
+    const rT1Cols: THREE.Color[] = [];
+    const rT2Cols: THREE.Color[] = [];
+    const rT3Cols: THREE.Color[] = [];
 
     rimPines.forEach((t, i) => {
       const hVal = hash2D(t.x, t.z);
@@ -1184,12 +990,18 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       const isAutumn = deepOnHill && hVal > 0.9;
 
       // Krótki ciemny pień schowany w dolnej koronie
-      dummy.position.set(t.x, t.y + t.trunkHeight * 0.25 - 0.5, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.trunkRadius * 1.15, t.trunkHeight * 0.65 + 1.0, t.trunkRadius * 1.15);
-      dummy.updateMatrix();
-      rTrunkInst.setMatrixAt(i, dummy.matrix);
-      rTrunkInst.setColorAt(i, colWork.copy(trunkColor).multiplyScalar(0.8));
+      rTrunkM.push(
+        t.x,
+        t.y + t.trunkHeight * 0.25 - 0.5,
+        t.z,
+        t.trunkRadius * 1.15,
+        t.trunkHeight * 0.65 + 1.0,
+        t.trunkRadius * 1.15,
+        0,
+        t.rotY,
+        0
+      );
+      rTrunkCols.push(trunkColor.clone().multiplyScalar(0.8));
 
       const baseCol = isAutumn
         ? autumnPalette[i % autumnPalette.length]
@@ -1197,41 +1009,24 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
       const ch = t.canopyHeight;
       const cr = t.canopyRadius;
 
-      dummy.position.set(t.x, t.y + ch * 0.24, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(cr * 1.28, ch * 0.72, cr * 1.28);
-      dummy.updateMatrix();
-      rTier0.setMatrixAt(i, dummy.matrix);
-      rTier0.setColorAt(i, colWork.copy(baseCol).multiplyScalar(0.76));
+      rT0M.push(t.x, t.y + ch * 0.24, t.z, cr * 1.28, ch * 0.72, cr * 1.28, 0, t.rotY, 0);
+      rT0Cols.push(baseCol.clone().multiplyScalar(0.76));
 
-      dummy.position.set(t.x, t.y + ch * 0.48, t.z);
-      dummy.rotation.set(0, t.rotY + 0.45, 0);
-      dummy.scale.set(cr * 1.12, ch * 0.85, cr * 1.12);
-      dummy.updateMatrix();
-      rTier1.setMatrixAt(i, dummy.matrix);
-      rTier1.setColorAt(i, colWork.copy(baseCol).multiplyScalar(0.9));
+      rT1M.push(t.x, t.y + ch * 0.48, t.z, cr * 1.12, ch * 0.85, cr * 1.12, 0, t.rotY + 0.45, 0);
+      rT1Cols.push(baseCol.clone().multiplyScalar(0.9));
 
-      dummy.position.set(t.x, t.y + ch * 0.74, t.z);
-      dummy.rotation.set(0, t.rotY + 0.9, 0);
-      dummy.scale.set(cr * 0.94, ch * 0.88, cr * 0.94);
-      dummy.updateMatrix();
-      rTier2.setMatrixAt(i, dummy.matrix);
-      rTier2.setColorAt(i, colWork.copy(baseCol).multiplyScalar(1.04));
+      rT2M.push(t.x, t.y + ch * 0.74, t.z, cr * 0.94, ch * 0.88, cr * 0.94, 0, t.rotY + 0.9, 0);
+      rT2Cols.push(baseCol.clone().multiplyScalar(1.04));
 
-      dummy.position.set(t.x, t.y + ch * 0.98, t.z);
-      dummy.rotation.set(0, t.rotY + 1.35, 0);
-      dummy.scale.set(cr * 0.72, ch * 0.82, cr * 0.72);
-      dummy.updateMatrix();
-      rTier3.setMatrixAt(i, dummy.matrix);
-      rTier3.setColorAt(i, colWork.copy(baseCol).multiplyScalar(1.18));
+      rT3M.push(t.x, t.y + ch * 0.98, t.z, cr * 0.72, ch * 0.82, cr * 0.72, 0, t.rotY + 1.35, 0);
+      rT3Cols.push(baseCol.clone().multiplyScalar(1.18));
     });
 
-    for (const inst of [rTrunkInst, rTier0, rTier1, rTier2, rTier3]) {
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      inst.computeBoundingSphere();
-      group.add(inst);
-    }
+    tracker.buildInstanced(trunkGeo, matTrunk, rTrunkM.matrices, { colors: rTrunkCols, castShadow: false, receiveShadow: false });
+    tracker.buildInstanced(canopyLowGeo, matCanopy, rT0M.matrices, { colors: rT0Cols, castShadow: false, receiveShadow: true });
+    tracker.buildInstanced(canopyLowGeo, matCanopy, rT1M.matrices, { colors: rT1Cols, castShadow: true, receiveShadow: false });
+    tracker.buildInstanced(canopyMidGeo, matCanopy, rT2M.matrices, { colors: rT2Cols, castShadow: false, receiveShadow: false });
+    tracker.buildInstanced(canopyTopGeo, matCanopy, rT3M.matrices, { colors: rT3Cols, castShadow: false, receiveShadow: false });
   }
 
   // 8c. Szerokie, omszałe pniaki wewnątrz lasu (z korzeniami i grzybkami)
@@ -1242,19 +1037,15 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
 
     const r = s.trunkRadius;
     const h = s.trunkHeight + 0.14;
-    const body = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(r * 0.88, r * 1.18, h, 9)),
-      matLog
-    );
+    const body = new THREE.Mesh(stumpBodyGeo, matLog);
+    body.scale.set(r, h, r);
     body.position.y = h * 0.5;
     body.castShadow = true;
     body.receiveShadow = true;
     sg.add(body);
 
-    const cutTop = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(r * 0.8, r * 0.8, 0.05, 9)),
-      matHeartwood
-    );
+    const cutTop = new THREE.Mesh(stumpCutGeo, matHeartwood);
+    cutTop.scale.set(r, 1, r);
     cutTop.position.y = h + 0.01;
     cutTop.receiveShadow = true;
     sg.add(cutTop);
@@ -1262,10 +1053,8 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
     // Rozrośnięte korzenie u podstawy pniaka
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2 + 0.25;
-      const root = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(r * 0.34, h * 0.42, r * 0.78)),
-        matLog
-      );
+      const root = new THREE.Mesh(props.unitBoxGeo, matLog);
+      root.scale.set(r * 0.34, h * 0.42, r * 0.78);
       root.position.set(Math.sin(a) * r * 0.92, h * 0.16, Math.cos(a) * r * 0.92);
       root.rotation.set(0.32 * Math.cos(a), a, -0.32 * Math.sin(a));
       root.castShadow = true;
@@ -1428,11 +1217,10 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
 
   const perimLogGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.55, 1.0, 7));
   perimLogGeo.rotateZ(Math.PI / 2);
-  const perimLogInst = new THREE.InstancedMesh(perimLogGeo, matBark, perimeterLogs.length);
-  const perimMossInst = new THREE.InstancedMesh(mossPadGeo, matMoss, perimeterLogs.length);
-  perimLogInst.castShadow = true;
-  perimLogInst.receiveShadow = true;
-  perimMossInst.receiveShadow = true;
+  const perimLogM = createMatrixCollector();
+  const perimMossM = createMatrixCollector();
+  const perimLogCols: THREE.Color[] = [];
+  const perimMossCols: THREE.Color[] = [];
 
   const barkPalette = [
     new THREE.Color('#4d3523'),
@@ -1447,46 +1235,38 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   ];
 
   perimeterLogs.forEach((l, i) => {
-    dummy.position.set(l.x, l.y, l.z);
-    dummy.rotation.set(l.rotX, l.rotY, l.rotZ);
-    dummy.scale.set(l.len, l.rad * 1.85, l.rad * 1.85);
-    dummy.updateMatrix();
-    perimLogInst.setMatrixAt(i, dummy.matrix);
-    perimLogInst.setColorAt(i, barkPalette[i % barkPalette.length]);
+    perimLogM.push(l.x, l.y, l.z, l.len, l.rad * 1.85, l.rad * 1.85, l.rotX, l.rotY, l.rotZ);
+    perimLogCols.push(barkPalette[i % barkPalette.length]);
 
-    dummy.position.set(l.x, l.y + l.rad * 0.72, l.z);
-    dummy.rotation.set(l.rotX, l.rotY, l.rotZ);
-    dummy.scale.set(l.len * 0.52, l.rad * 0.45, l.rad * 1.55);
-    dummy.updateMatrix();
-    perimMossInst.setMatrixAt(i, dummy.matrix);
-    perimMossInst.setColorAt(i, mossPalette[i % mossPalette.length]);
+    perimMossM.push(l.x, l.y + l.rad * 0.72, l.z, l.len * 0.52, l.rad * 0.45, l.rad * 1.55, l.rotX, l.rotY, l.rotZ);
+    perimMossCols.push(mossPalette[i % mossPalette.length]);
   });
-  for (const inst of [perimLogInst, perimMossInst]) {
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    inst.computeBoundingSphere();
-    group.add(inst);
-  }
+  tracker.buildInstanced(perimLogGeo, matBark, perimLogM.matrices, {
+    colors: perimLogCols,
+    castShadow: true,
+    receiveShadow: true,
+  });
+  tracker.buildInstanced(mossPadGeo, matMoss, perimMossM.matrices, {
+    colors: perimMossCols,
+    castShadow: false,
+    receiveShadow: true,
+  });
 
   // ---------- 10. Omszałe leśne głazy (tylko 7 sztuk, stonowana zieleń mchu) ----------
   if (map.boulders.length > 0) {
     const rockGeo = trackGeo(new THREE.DodecahedronGeometry(0.55, 0));
-    const rockInst = new THREE.InstancedMesh(rockGeo, matRock, map.boulders.length);
-    rockInst.castShadow = true;
-    rockInst.receiveShadow = true;
+    const rockM = createMatrixCollector();
+    const rockCols: THREE.Color[] = [];
     const rockColors = [new THREE.Color('#6d7a64'), new THREE.Color('#65725d'), new THREE.Color('#757e66')];
     map.boulders.forEach((b, i) => {
-      dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set(b.rotX, b.rotY, b.rotZ);
-      dummy.scale.set(b.sx, b.sy, b.sz);
-      dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
-      rockInst.setColorAt(i, rockColors[i % rockColors.length]);
+      rockM.push(b.x, b.y, b.z, b.sx, b.sy, b.sz, b.rotX, b.rotY, b.rotZ);
+      rockCols.push(rockColors[i % rockColors.length]);
     });
-    rockInst.instanceMatrix.needsUpdate = true;
-    if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
-    rockInst.computeBoundingSphere();
-    group.add(rockInst);
+    tracker.buildInstanced(rockGeo, matRock, rockM.matrices, {
+      colors: rockCols,
+      castShadow: true,
+      receiveShadow: true,
+    });
   }
 
   // ---------- 11. Podszyt: krzewy i kępy paproci ----------
@@ -1516,88 +1296,59 @@ export function buildForestValleyVisual(map: MapData): MapVisual {
   }
 
   const bushGeo = trackGeo(new THREE.DodecahedronGeometry(0.62, 0));
-  const bushInst = new THREE.InstancedMesh(bushGeo, matBush, bushPositions.length);
-  bushInst.receiveShadow = true;
+  const bushM = createMatrixCollector();
+  const bushCols: THREE.Color[] = [];
   const bushPalette = [new THREE.Color('#3e6b2f'), new THREE.Color('#4c7a36'), new THREE.Color('#315728')];
   bushPositions.forEach((bp, i) => {
-    dummy.position.set(bp.x, bp.y + bp.s * 0.24, bp.z);
-    dummy.rotation.set(0, decoRng() * Math.PI * 2, 0);
-    dummy.scale.set(bp.s * 1.25, bp.s * 0.72, bp.s * 1.1);
-    dummy.updateMatrix();
-    bushInst.setMatrixAt(i, dummy.matrix);
-    bushInst.setColorAt(i, bushPalette[i % bushPalette.length]);
+    bushM.push(bp.x, bp.y + bp.s * 0.24, bp.z, bp.s * 1.25, bp.s * 0.72, bp.s * 1.1, 0, decoRng() * Math.PI * 2, 0);
+    bushCols.push(bushPalette[i % bushPalette.length]);
   });
-  bushInst.instanceMatrix.needsUpdate = true;
-  if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-  bushInst.computeBoundingSphere();
-  group.add(bushInst);
+  tracker.buildInstanced(bushGeo, matBush, bushM.matrices, {
+    colors: bushCols,
+    castShadow: false,
+    receiveShadow: true,
+  });
 
   if (fernSpots.length > 0) {
     const fernGeo = trackGeo(buildFernGeometry());
-    const fernInst = new THREE.InstancedMesh(fernGeo, matFern, fernSpots.length);
+    const fernM = createMatrixCollector();
+    const fernCols: THREE.Color[] = [];
     const fernPalette = [new THREE.Color('#4d7c30'), new THREE.Color('#3f6c28'), new THREE.Color('#5a8636')];
     fernSpots.forEach((fp, i) => {
-      dummy.position.set(fp.x, fp.y + 0.02, fp.z);
-      dummy.rotation.set(0, fp.rotY, 0);
-      dummy.scale.setScalar(fp.s);
-      dummy.updateMatrix();
-      fernInst.setMatrixAt(i, dummy.matrix);
-      fernInst.setColorAt(i, fernPalette[i % fernPalette.length]);
+      fernM.push(fp.x, fp.y + 0.02, fp.z, fp.s, fp.s, fp.s, 0, fp.rotY, 0);
+      fernCols.push(fernPalette[i % fernPalette.length]);
     });
-    fernInst.instanceMatrix.needsUpdate = true;
-    if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
-    fernInst.computeBoundingSphere();
-    group.add(fernInst);
+    tracker.buildInstanced(fernGeo, matFern, fernM.matrices, {
+      colors: fernCols,
+      castShadow: false,
+      receiveShadow: false,
+    });
   }
 
   // ---------- 12. Drobne leśne grzybki przy pniakach ----------
   if (mushroomSpots.length > 0) {
     const stemGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.048, 0.16, 5));
     const capGeo = trackGeo(new THREE.ConeGeometry(0.11, 0.09, 6));
-    const stemInst = new THREE.InstancedMesh(stemGeo, matMushroomStem, mushroomSpots.length);
-    const capInst = new THREE.InstancedMesh(capGeo, matMushroomCap, mushroomSpots.length);
+    const stemM = createMatrixCollector();
+    const capM = createMatrixCollector();
+    const capCols: THREE.Color[] = [];
     const colRedCap = new THREE.Color('#b83e2e');
     const colAmberCap = new THREE.Color('#c28538');
-    mushroomSpots.forEach((mp, i) => {
-      dummy.position.set(mp.x, mp.y + 0.07 * mp.s, mp.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar(mp.s);
-      dummy.updateMatrix();
-      stemInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(mp.x, mp.y + 0.17 * mp.s, mp.z);
-      dummy.scale.setScalar(mp.s);
-      dummy.updateMatrix();
-      capInst.setMatrixAt(i, dummy.matrix);
-      capInst.setColorAt(i, mp.alt ? colAmberCap : colRedCap);
+    mushroomSpots.forEach((mp) => {
+      stemM.pushPosScale(mp.x, mp.y + 0.07 * mp.s, mp.z, mp.s, mp.s, mp.s);
+      capM.pushPosScale(mp.x, mp.y + 0.17 * mp.s, mp.z, mp.s, mp.s, mp.s);
+      capCols.push(mp.alt ? colAmberCap : colRedCap);
     });
-    stemInst.instanceMatrix.needsUpdate = true;
-    capInst.instanceMatrix.needsUpdate = true;
-    if (capInst.instanceColor) capInst.instanceColor.needsUpdate = true;
-    stemInst.computeBoundingSphere();
-    capInst.computeBoundingSphere();
-    group.add(stemInst, capInst);
+    tracker.buildInstanced(stemGeo, matMushroomStem, stemM.matrices, {
+      castShadow: false,
+      receiveShadow: false,
+    });
+    tracker.buildInstanced(capGeo, matMushroomCap, capM.matrices, {
+      colors: capCols,
+      castShadow: false,
+      receiveShadow: false,
+    });
   }
 
-  return {
-    group,
-    update(time: number) {
-      for (const f of animatedFlags) {
-        f.mesh.rotation.y = f.baseRotY + Math.sin(time * 3.6 + f.phase) * f.amp;
-      }
-      for (const fl of animatedFlames) {
-        const flick = 0.86 + Math.sin(time * 13.0 + fl.phase) * 0.14 + Math.cos(time * 21.0 + fl.phase) * 0.08;
-        fl.mesh.scale.y = fl.baseScaleY * flick;
-      }
-      for (const pl of flickerLights) {
-        pl.light.intensity =
-          pl.baseIntensity * (0.9 + Math.sin(time * 9.5 + pl.phase) * 0.1 + Math.cos(time * 17.0 + pl.phase) * 0.06);
-      }
-    },
-    dispose() {
-      for (const g of geometries) g.dispose();
-      for (const m of materials) m.dispose();
-      for (const t of textures) t.dispose();
-    },
-  };
+  return finalizeMapVisual(group, tracker, (time) => anim.update(time));
 }

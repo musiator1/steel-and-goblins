@@ -7,6 +7,8 @@ import {
   ARCHER_VOLLEY_DURATION,
   ARCHER_VOLLEY_SLOW_DURATION,
   ASSIST_WINDOW,
+  BARREL_HEIGHT,
+  BARREL_RADIUS,
   BLOCK_CONE_COS,
   BLOCK_KNOCKBACK_MULT,
   FIST_BLOCK_REDUCTION,
@@ -44,7 +46,7 @@ import {
   PLAYER_REGEN_DELAY,
   RESPAWN_TIME,
   ARROW_RADIUS,
-  BOT_WAVE_MIN_WAIT, 
+  BOT_WAVE_MIN_WAIT,
   SPEAR_THROW_RADIUS,
   ROLE_STATS,
   SPEAR_GRAVITY,
@@ -68,6 +70,12 @@ import {
   removeOwnerSpears,
   spawnProjectile,
 } from './helpers';
+import {
+  detonateBarrel,
+  releaseUnitInteractables,
+  type BarrelDamageHandler,
+  type BarrelDamagePayload,
+} from './interactables';
 
 export function computePlayerAimDir(state: SimState, cam: CameraPose): Vec3 {
   const p = state.player;
@@ -141,6 +149,23 @@ export interface DamageOptions {
   freezeDuration?: number;
   chillDuration?: number;
   chillBlockedDuration?: number;
+}
+
+export function createBarrelDamageHandler(state: SimState): BarrelDamageHandler {
+  return (target: Unit, payload: BarrelDamagePayload) => {
+    damageUnit(state, target, {
+      amount: payload.damage,
+      guardDamage: payload.guardDamage,
+      // Pęd poziomy i pionowy ustawia detonateBarrel w launchVx/launchVz/kbY
+      knockX: 0,
+      knockZ: 0,
+      attackerId: payload.attackerId ?? -1,
+      threatDirX: payload.threatDirX,
+      threatDirZ: payload.threatDirZ,
+      unblockable: payload.unblockable,
+      isHeavy: true,
+    });
+  };
 }
 
 export function damageUnit(state: SimState, target: Unit, opts: DamageOptions) {
@@ -257,9 +282,10 @@ export function damageUnit(state: SimState, target: Unit, opts: DamageOptions) {
     target.chillTimer = 0;
     target.dashTimer = 0;
     target.deaths++;
-    target.attackSlowTimer = 0; // opcjonalnie; najważniejsze poniżej:
+    target.attackSlowTimer = 0;
     target.carrierSpeedBoostTimer = 0;
     target.respawnTimer = target.isPlayer ? RESPAWN_TIME : BOT_WAVE_MIN_WAIT;
+    releaseUnitInteractables(state, target);
     target.collider.setEnabled(false);
     target.body.setEnabled(false);
 
@@ -485,6 +511,7 @@ export function executeAttack(state: SimState, u: Unit, cmd: Command) {
 
   const fx = -Math.sin(cmd.aimYaw);
   const fz = -Math.cos(cmd.aimYaw);
+  const onBarrelDmg = createBarrelDamageHandler(state);
 
   if (u.role === 'spearman') {
     const disarmed = !u.hasSpear;
@@ -505,6 +532,7 @@ export function executeAttack(state: SimState, u: Unit, cmd: Command) {
       attackerIsPlayer: u.isPlayer,
     });
 
+    const halfWidth = disarmed ? 0.52 : SPEAR_THRUST_HALF_WIDTH;
     for (const target of state.units) {
       if (!target.alive || target.team === u.team) continue;
       const dx = target.x - u.x;
@@ -514,8 +542,7 @@ export function executeAttack(state: SimState, u: Unit, cmd: Command) {
 
       const along = dx * fx + dz * fz;
       const perp = Math.abs(dx * -fz + dz * fx);
-      const maxPerp = (disarmed ? 0.52 : SPEAR_THRUST_HALF_WIDTH) + UNIT_RADIUS;
-      if (along < -0.1 || along > range || perp > maxPerp) continue;
+      if (along < -0.1 || along > range || perp > halfWidth + UNIT_RADIUS) continue;
       if (
         !hasLineOfSight(
           state,
@@ -542,6 +569,25 @@ export function executeAttack(state: SimState, u: Unit, cmd: Command) {
         threatDirX: -nx,
         threatDirZ: -nz,
       });
+    }
+
+    for (const barrel of state.barrels) {
+      if (!barrel.alive) continue;
+      const barrelCy = barrel.y + BARREL_HEIGHT * 0.5;
+      const dx = barrel.x - u.x;
+      const dy = barrelCy - u.y;
+      const dz = barrel.z - u.z;
+      if (Math.abs(dy) > 2.0) continue;
+
+      const along = dx * fx + dz * fz;
+      const perp = Math.abs(dx * -fz + dz * fx);
+      if (along < -BARREL_RADIUS || along > range + BARREL_RADIUS || perp > halfWidth + BARREL_RADIUS) {
+        continue;
+      }
+      if (!hasLineOfSight(state, u.x, u.y + UNIT_CHEST_OFFSET, u.z, barrel.x, barrelCy, barrel.z)) {
+        continue;
+      }
+      detonateBarrel(state, barrel, u.team, u.id, onBarrelDmg);
     }
     return;
   }
@@ -596,6 +642,24 @@ export function executeAttack(state: SimState, u: Unit, cmd: Command) {
       threatDirZ: -nz,
     });
   }
+
+  for (const barrel of state.barrels) {
+    if (!barrel.alive) continue;
+    const barrelCy = barrel.y + BARREL_HEIGHT * 0.5;
+    const dx = barrel.x - u.x;
+    const dy = barrelCy - u.y;
+    const dz = barrel.z - u.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > stats.attackRange + BARREL_RADIUS || Math.abs(dy) > 2.2) continue;
+
+    const nx = dist > 0.001 ? dx / dist : fx;
+    const nz = dist > 0.001 ? dz / dist : fz;
+    if (fx * nx + fz * nz <= KNIGHT_CLEAVE_MIN_DOT) continue;
+    if (!hasLineOfSight(state, u.x, u.y + UNIT_CHEST_OFFSET, u.z, barrel.x, barrelCy, barrel.z)) {
+      continue;
+    }
+    detonateBarrel(state, barrel, u.team, u.id, onBarrelDmg);
+  }
 }
 
 export function updateKnightDashHits(state: SimState, u: Unit) {
@@ -640,7 +704,30 @@ export function updateKnightDashHits(state: SimState, u: Unit) {
       stunDuration: KNIGHT_SPECIAL_STUN,
     });
   }
-  if (hitAny) {
+
+  const onBarrelDmg = createBarrelDamageHandler(state);
+  for (const barrel of state.barrels) {
+    if (!barrel.alive) continue;
+    const barrelCy = barrel.y + BARREL_HEIGHT * 0.5;
+    const dx = barrel.x - u.x;
+    const dy = barrelCy - u.y;
+    const dz = barrel.z - u.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > KNIGHT_DASH_HIT_RANGE + BARREL_RADIUS || Math.abs(dy) > 2.0) continue;
+
+    const nx = dist > 0.001 ? dx / dist : u.dashDirX;
+    const nz = dist > 0.001 ? dz / dist : u.dashDirZ;
+    if (dist > 1.25 && u.dashDirX * nx + u.dashDirZ * nz < 0.1) continue;
+    if (!hasLineOfSight(state, u.x, u.y + UNIT_CHEST_OFFSET, u.z, barrel.x, barrelCy, barrel.z)) {
+      continue;
+    }
+
+    detonateBarrel(state, barrel, u.team, u.id, onBarrelDmg);
+    hitAny = true;
+    if (!u.alive || u.dashTimer <= 0) break;
+  }
+
+  if (hitAny && u.dashTimer > 0) {
     u.dashTimer = Math.min(u.dashTimer, 0.045);
   }
 }

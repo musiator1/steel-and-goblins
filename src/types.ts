@@ -8,7 +8,7 @@ export type MatchPhase = 'playing' | 'ended';
 export type EventTone = 'blue' | 'red' | 'gold' | 'neutral';
 export type GameMode = 'ctf' | 'king';
 export type MapId = 'courtyard' | 'blackmire' | 'citadel';
-export type ProjectileKind = 'arrow' | 'magic_bolt' | 'thrown_spear' | 'frost_orb';
+export type ProjectileKind = 'arrow' | 'magic_bolt' | 'thrown_spear' | 'frost_orb' | 'ballista_bolt';
 export type AnimState =
   | 'idle'
   | 'run'
@@ -59,6 +59,7 @@ export interface Command {
   attack: boolean;
   block: boolean;
   special: boolean;
+  interact?: boolean; // opcjonalne do czasu aktualizacji main.ts
 }
 
 export interface RoleStats {
@@ -137,8 +138,16 @@ export interface Unit {
   escortFlipTimer: number;
   escortFlipCooldown: number;
   kbX: number;
+  kbY: number;
   kbZ: number;
   kbTimer: number;
+  launchVx: number;
+  launchVz: number;
+  launchTimer: number;
+  launchMaxTimer: number;
+  launchAirControl: number;
+  onLadderId: number | null;
+  occupiedBallistaId: number | null;
   dashTimer: number;
   dashDirX: number;
   dashDirZ: number;
@@ -199,7 +208,7 @@ export interface StuckArrow {
 
 export interface AreaEffectFx {
   id: number;
-  kind: 'magic_blast' | 'frost_blast';
+  kind: 'magic_blast' | 'frost_blast' | 'barrel_blast';
   team: Team;
   x: number;
   y: number;
@@ -219,6 +228,66 @@ export interface GameFlag {
   z: number;
   carrierId: number | null;
   returnTimer: number;
+}
+
+export interface LadderState {
+  id: number;
+  x: number;
+  z: number;
+  bottomY: number;
+  topY: number;
+  normalX: number;
+  normalZ: number;
+  halfWidth: number;
+  reach: number;
+  exitForward: number;
+}
+
+export interface CatapultState {
+  id: number;
+  team?: Team;
+  x: number;
+  y: number;
+  z: number;
+  facingYaw: number;
+  landing: Vec3;
+  arcHeight: number;
+  cooldownDuration: number;
+  cooldownTimer: number;
+  armAnimTimer: number;
+}
+
+export interface BallistaState {
+  id: number;
+  team?: Team;
+  x: number;
+  y: number;
+  z: number;
+  baseYaw: number;
+  yawHalfArc: number;
+  yaw: number;
+  pitch: number; // + = w górę (elewacja lufy)
+  reloadDuration: number;
+  reloadTimer: number;
+  occupiedByUnitId: number | null;
+}
+
+export interface BarrelState {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  alive: boolean;
+  respawnDuration: number;
+  respawnTimer: number;
+  collider: RAPIER.Collider | null;
+}
+
+export interface InteractPrompt {
+  kind: 'catapult' | 'ballista_enter' | 'ballista_exit';
+  label: string;
+  key: string;
+  blocked?: boolean;
 }
 
 export interface HudEvent {
@@ -244,6 +313,12 @@ export interface SimState {
   stuckArrows: StuckArrow[];
   effects: AreaEffectFx[];
   flags: GameFlag[];
+  ladders: LadderState[];
+  catapults: CatapultState[];
+  ballistas: BallistaState[];
+  barrels: BarrelState[];
+  barrelColliderToId: Map<number, number>;
+  interactPrompt: InteractPrompt | null;
   colliderToUnit: Map<number, Unit>;
   staticWallHandles: Set<number>;
   blueFlags: number;
@@ -290,6 +365,11 @@ export type FeedbackKind =
   | 'magic_blast'
   | 'cast_frost'
   | 'frost_blast'
+  | 'catapult_launch'
+  | 'ballista_enter'
+  | 'ballista_exit'
+  | 'ballista_fire'
+  | 'barrel_explode'
   | 'hit'
   | 'guard_break'
   | 'kill'
