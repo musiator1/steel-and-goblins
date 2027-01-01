@@ -108,6 +108,78 @@ const BALLISTA_ARM_PIVOT_X = 0.42;
 const BALLISTA_ARM_PIVOT_Z = -0.78;
 const BALLISTA_ARM_PIVOT_Y = 0.02;
 
+const _bakePos = new THREE.Vector3();
+const _bakeNorm = new THREE.Vector3();
+const _bakeNormalMat = new THREE.Matrix3();
+
+function bakeGroupToGeo(root: THREE.Object3D): THREE.BufferGeometry {
+  root.updateMatrixWorld(true);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mat = obj.material;
+    if (!(mat instanceof THREE.MeshStandardMaterial) && !(mat instanceof THREE.MeshBasicMaterial)) {
+      return;
+    }
+
+    const geo = obj.geometry;
+    const pos = geo.getAttribute('position');
+    if (!pos) return;
+    const norm = geo.getAttribute('normal');
+    const idx = geo.index;
+
+    let r = mat.color.r;
+    let g = mat.color.g;
+    let b = mat.color.b;
+    if (mat instanceof THREE.MeshStandardMaterial && mat.emissiveIntensity > 0) {
+      r = Math.min(1, r + mat.emissive.r * mat.emissiveIntensity);
+      g = Math.min(1, g + mat.emissive.g * mat.emissiveIntensity);
+      b = Math.min(1, b + mat.emissive.b * mat.emissiveIntensity);
+    }
+
+    const mat4 = obj.matrixWorld;
+    _bakeNormalMat.getNormalMatrix(mat4);
+    const flip = mat4.determinant() < 0;
+
+    const pushVert = (vi: number) => {
+      _bakePos.fromBufferAttribute(pos, vi).applyMatrix4(mat4);
+      positions.push(_bakePos.x, _bakePos.y, _bakePos.z);
+      if (norm) {
+        _bakeNorm.fromBufferAttribute(norm, vi).applyMatrix3(_bakeNormalMat).normalize();
+        normals.push(_bakeNorm.x, _bakeNorm.y, _bakeNorm.z);
+      } else {
+        normals.push(0, 1, 0);
+      }
+      colors.push(r, g, b);
+    };
+
+    const count = idx ? idx.count : pos.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const a = idx ? idx.getX(i) : i;
+      const bIdx = idx ? idx.getX(i + 1) : i + 1;
+      const cIdx = idx ? idx.getX(i + 2) : i + 2;
+      pushVert(a);
+      if (flip) {
+        pushVert(cIdx);
+        pushVert(bIdx);
+      } else {
+        pushVert(bIdx);
+        pushVert(cIdx);
+      }
+    }
+  });
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  out.computeBoundingSphere();
+  return out;
+}
+
 export function createEntityVisuals(
   scene: THREE.Scene,
   map: MapData,
@@ -126,6 +198,16 @@ export function createEntityVisuals(
     extraMats.push(m);
     return m;
   };
+
+  // Shared vertex-colored material for batched projectiles & interactables
+  const propBatchMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.74,
+      metalness: 0.16,
+      flatShading: true,
+    })
+  );
 
   // Flags
   const poleGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 3.0, 6));
@@ -229,7 +311,7 @@ export function createEntityVisuals(
     })
   );
 
-  // Shared medieval wood / iron / team materials for projectiles and interactables
+  // Shared medieval wood / iron / team materials for baking projectiles and interactables
   const unitBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
   const unitCylGeo = trackGeo(new THREE.CylinderGeometry(0.5, 0.5, 1, 8));
   const woodDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4e331c', roughness: 0.9, flatShading: true }));
@@ -361,12 +443,252 @@ export function createEntityVisuals(
   const barrelRespawnRingGeo = trackGeo(new THREE.RingGeometry(BARREL_RADIUS * 0.94, BARREL_RADIUS * 1.18, 18));
   barrelRespawnRingGeo.rotateX(-Math.PI / 2);
 
+  // Cached baked geometries for projectiles & interactables
+  const arrowStaticGeos = new Map<Team, THREE.BufferGeometry>();
+  const ballistaBoltStaticGeos = new Map<string, THREE.BufferGeometry>();
+  const catapultFrameGeos = new Map<string, THREE.BufferGeometry>();
+  let catapultArmGeo: THREE.BufferGeometry | null = null;
+  let ballistaPedestalGeo: THREE.BufferGeometry | null = null;
+  const ballistaTurretGeos = new Map<string, THREE.BufferGeometry>();
+  let barrelStaticGeo: THREE.BufferGeometry | null = null;
+  const ladderGeos = new Map<number, THREE.BufferGeometry>();
+
+  function getArrowStaticGeo(team: Team): THREE.BufferGeometry {
+    let cached = arrowStaticGeos.get(team);
+    if (cached) return cached;
+
+    const g = new THREE.Group();
+    const shaft = new THREE.Mesh(arrowShaftGeo, arrowShaftMat);
+    const head = new THREE.Mesh(arrowHeadGeo, arrowHeadMat);
+    head.position.z = 0.56;
+    const fletchA = new THREE.Mesh(fletchGeoA, fletchMat);
+    fletchA.position.z = -0.37;
+    const fletchB = new THREE.Mesh(fletchGeoB, fletchMat);
+    fletchB.position.z = -0.37;
+    const band = new THREE.Mesh(arrowBandGeo, team === 'blue' ? arrowBandBlueMat : arrowBandRedMat);
+    band.position.z = -0.22;
+    g.add(shaft, head, fletchA, fletchB, band);
+
+    cached = bakeGroupToGeo(g);
+    arrowStaticGeos.set(team, cached);
+    return cached;
+  }
+
+  function getBallistaBoltStaticGeo(team: Team | undefined): THREE.BufferGeometry {
+    const key = team ?? 'neutral';
+    let cached = ballistaBoltStaticGeos.get(key);
+    if (cached) return cached;
+
+    const g = new THREE.Group();
+    const shaft = new THREE.Mesh(bBoltShaftGeo, woodMidMat);
+    const collar = new THREE.Mesh(bBoltCollarGeo, ironMat);
+    collar.position.z = 0.88;
+    const head = new THREE.Mesh(bBoltHeadGeo, ironBrightMat);
+    head.position.z = 1.15;
+    const finMat = team === 'blue' ? arrowBandBlueMat : team === 'red' ? arrowBandRedMat : fletchMat;
+    const finA = new THREE.Mesh(bBoltFinGeoA, finMat);
+    finA.position.z = -0.76;
+    const finB = new THREE.Mesh(bBoltFinGeoB, finMat);
+    finB.position.z = -0.76;
+    g.add(shaft, collar, head, finA, finB);
+
+    cached = bakeGroupToGeo(g);
+    ballistaBoltStaticGeos.set(key, cached);
+    return cached;
+  }
+
+  function getCatapultFrameGeo(team: Team | undefined): THREE.BufferGeometry {
+    const key = team ?? 'neutral';
+    let cached = catapultFrameGeos.get(key);
+    if (cached) return cached;
+
+    const g = new THREE.Group();
+    const trimMat = getTeamTrimMat(team);
+
+    for (const sx of [-0.9, 0.9]) {
+      const skid = new THREE.Mesh(unitBoxGeo, woodDarkMat);
+      skid.scale.set(0.28, 0.26, 2.75);
+      skid.position.set(sx, 0.42, 0.15);
+      g.add(skid);
+
+      const stripe = new THREE.Mesh(unitBoxGeo, trimMat);
+      stripe.scale.set(0.31, 0.1, 1.3);
+      stripe.position.set(sx, 0.44, 0.15);
+      g.add(stripe);
+    }
+
+    for (const sz of [-0.85, 0.25, 1.15]) {
+      const beam = new THREE.Mesh(unitBoxGeo, woodMidMat);
+      beam.scale.set(2.06, 0.22, 0.24);
+      beam.position.set(0, 0.38, sz);
+      g.add(beam);
+    }
+
+    for (const sx of [-1.14, 1.14]) {
+      for (const sz of [-0.72, 1.02]) {
+        const wheel = new THREE.Mesh(catapultWheelGeo, woodDarkMat);
+        wheel.position.set(sx, 0.38, sz);
+        const rim = new THREE.Mesh(catapultRimGeo, ironMat);
+        rim.position.set(sx, 0.38, sz);
+        g.add(wheel, rim);
+      }
+    }
+
+    for (const sx of [-0.72, 0.72]) {
+      const frontStrut = new THREE.Mesh(unitBoxGeo, woodMidMat);
+      frontStrut.scale.set(0.22, 1.56, 0.22);
+      frontStrut.position.set(sx, 1.18, -0.58);
+      frontStrut.rotation.x = -0.22;
+
+      const rearStrut = new THREE.Mesh(unitBoxGeo, woodMidMat);
+      rearStrut.scale.set(0.22, 1.72, 0.22);
+      rearStrut.position.set(sx, 1.14, 0.04);
+      rearStrut.rotation.x = 0.38;
+      g.add(frontStrut, rearStrut);
+    }
+
+    const crossbar = new THREE.Mesh(unitBoxGeo, woodDarkMat);
+    crossbar.scale.set(1.76, 0.24, 0.26);
+    crossbar.position.set(0, 1.88, -0.36);
+    const pad = new THREE.Mesh(unitBoxGeo, leatherMat);
+    pad.scale.set(0.75, 0.28, 0.14);
+    pad.position.set(0, 1.88, -0.22);
+    g.add(crossbar, pad);
+
+    const roller = new THREE.Mesh(unitCylGeo, ropeMat);
+    roller.rotation.z = Math.PI / 2;
+    roller.scale.set(0.42, 1.62, 0.42);
+    roller.position.set(0, 0.56, 0.25);
+    g.add(roller);
+
+    cached = bakeGroupToGeo(g);
+    catapultFrameGeos.set(key, cached);
+    return cached;
+  }
+
+  function getCatapultArmGeo(): THREE.BufferGeometry {
+    if (catapultArmGeo) return catapultArmGeo;
+
+    const g = new THREE.Group();
+    const arm = new THREE.Mesh(unitBoxGeo, woodLightMat);
+    arm.scale.set(0.22, 0.2, 2.02);
+    arm.position.set(0, 0.06, 0.96);
+
+    const cup = new THREE.Mesh(catapultCupGeo, ironMat);
+    cup.position.set(0, 0.18, 1.9);
+
+    g.add(arm, cup);
+    catapultArmGeo = bakeGroupToGeo(g);
+    return catapultArmGeo;
+  }
+
+  function getBallistaPedestalGeo(): THREE.BufferGeometry {
+    if (ballistaPedestalGeo) return ballistaPedestalGeo;
+
+    const g = new THREE.Group();
+    const post = new THREE.Mesh(unitCylGeo, woodDarkMat);
+    post.scale.set(0.32, BALLISTA_MUZZLE_HEIGHT - 0.04, 0.32);
+    post.position.y = (BALLISTA_MUZZLE_HEIGHT - 0.04) * 0.5;
+    const ironCollar = new THREE.Mesh(unitCylGeo, ironMat);
+    ironCollar.scale.set(0.4, 0.16, 0.4);
+    ironCollar.position.y = BALLISTA_MUZZLE_HEIGHT - 0.14;
+    g.add(post, ironCollar);
+
+    for (let i = 0; i < 3; i++) {
+      const ang = (i * Math.PI * 2) / 3 + Math.PI;
+      const leg = new THREE.Mesh(unitBoxGeo, woodMidMat);
+      leg.scale.set(0.18, 1.05, 0.18);
+      leg.position.set(Math.sin(ang) * 0.48, 0.38, Math.cos(ang) * 0.48);
+      leg.rotation.y = ang;
+      leg.rotation.x = -0.68;
+      g.add(leg);
+    }
+
+    ballistaPedestalGeo = bakeGroupToGeo(g);
+    return ballistaPedestalGeo;
+  }
+
+  function getBallistaTurretGeo(team: Team | undefined): THREE.BufferGeometry {
+    const key = team ?? 'neutral';
+    let cached = ballistaTurretGeos.get(key);
+    if (cached) return cached;
+
+    const g = new THREE.Group();
+    const trimMat = getTeamTrimMat(team);
+
+    const stock = new THREE.Mesh(unitBoxGeo, woodMidMat);
+    stock.scale.set(0.28, 0.18, 2.2);
+    stock.position.set(0, -0.04, -0.18);
+    g.add(stock);
+
+    const railTrim = new THREE.Mesh(unitBoxGeo, trimMat);
+    railTrim.scale.set(0.32, 0.08, 0.9);
+    railTrim.position.set(0, -0.06, -0.05);
+    g.add(railTrim);
+
+    const crossbar = new THREE.Mesh(unitBoxGeo, woodDarkMat);
+    crossbar.scale.set(1.06, 0.22, 0.32);
+    crossbar.position.set(0, -0.02, -0.78);
+    g.add(crossbar);
+
+    for (const sx of [-BALLISTA_ARM_PIVOT_X, BALLISTA_ARM_PIVOT_X]) {
+      const drum = new THREE.Mesh(ballistaDrumGeo, ropeMat);
+      drum.position.set(sx, 0.02, -0.78);
+      const cap = new THREE.Mesh(unitCylGeo, ironMat);
+      cap.scale.set(0.36, 0.08, 0.36);
+      cap.position.set(sx, 0.31, -0.78);
+      g.add(drum, cap);
+    }
+
+    const gripBar = new THREE.Mesh(unitBoxGeo, ironMat);
+    gripBar.scale.set(0.56, 0.065, 0.065);
+    gripBar.position.set(0, 0.02, 0.88);
+    g.add(gripBar);
+
+    cached = bakeGroupToGeo(g);
+    ballistaTurretGeos.set(key, cached);
+    return cached;
+  }
+
+  function getBarrelStaticGeo(): THREE.BufferGeometry {
+    if (barrelStaticGeo) return barrelStaticGeo;
+
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(barrelBodyGeo, barrelRedMat);
+    body.position.y = BARREL_HEIGHT * 0.5;
+
+    const belly = new THREE.Mesh(barrelBellyGeo, barrelRedMat);
+    belly.position.y = BARREL_HEIGHT * 0.5;
+
+    const hazard = new THREE.Mesh(barrelHazardGeo, barrelHazardMat);
+    hazard.position.y = BARREL_HEIGHT * 0.5;
+
+    const lid = new THREE.Mesh(barrelCapGeo, woodDarkMat);
+    lid.position.y = BARREL_HEIGHT - 0.01;
+
+    g.add(body, belly, hazard, lid);
+
+    for (const bandY of [0.16, BARREL_HEIGHT - 0.16]) {
+      const band = new THREE.Mesh(barrelBandGeo, ironMat);
+      band.position.y = bandY;
+      g.add(band);
+    }
+
+    const fuse = new THREE.Mesh(barrelFuseGeo, ropeMat);
+    fuse.position.set(0.04, BARREL_HEIGHT + 0.1, 0.03);
+    fuse.rotation.z = -0.35;
+    g.add(fuse);
+
+    barrelStaticGeo = bakeGroupToGeo(g);
+    return barrelStaticGeo;
+  }
+
   const unitVisuals = new Map<number, UnitVisual>();
   const projectileMeshes = new Map<number, THREE.Object3D>();
   const droppedSpearMeshes = new Map<number, THREE.Group>();
   const stuckArrowMeshes = new Map<number, THREE.Group>();
   const effectVisuals = new Map<number, FxVisual>();
-  const ladderMeshes = new Map<number, THREE.Group>();
+  const ladderMeshes = new Map<number, THREE.Mesh>();
   const catapultVisuals = new Map<number, CatapultVisual>();
   const ballistaVisuals = new Map<number, BallistaVisual>();
   const barrelVisuals = new Map<number, BarrelVisual>();
@@ -395,16 +717,7 @@ export function createEntityVisuals(
 
   function buildArrowMesh(team: Team, withTrail: boolean): THREE.Group {
     const g = new THREE.Group();
-    const shaft = new THREE.Mesh(arrowShaftGeo, arrowShaftMat);
-    const head = new THREE.Mesh(arrowHeadGeo, arrowHeadMat);
-    head.position.z = 0.56;
-    const fletchA = new THREE.Mesh(fletchGeoA, fletchMat);
-    fletchA.position.z = -0.37;
-    const fletchB = new THREE.Mesh(fletchGeoB, fletchMat);
-    fletchB.position.z = -0.37;
-    const band = new THREE.Mesh(arrowBandGeo, team === 'blue' ? arrowBandBlueMat : arrowBandRedMat);
-    band.position.z = -0.22;
-    g.add(shaft, head, fletchA, fletchB, band);
+    g.add(new THREE.Mesh(getArrowStaticGeo(team), propBatchMat));
 
     if (withTrail) {
       const trail = new THREE.Mesh(arrowTrailGeo, arrowTrailMat);
@@ -416,17 +729,7 @@ export function createEntityVisuals(
 
   function buildBallistaBoltMesh(team: Team | undefined, withTrail: boolean): THREE.Group {
     const g = new THREE.Group();
-    const shaft = new THREE.Mesh(bBoltShaftGeo, woodMidMat);
-    const collar = new THREE.Mesh(bBoltCollarGeo, ironMat);
-    collar.position.z = 0.88;
-    const head = new THREE.Mesh(bBoltHeadGeo, ironBrightMat);
-    head.position.z = 1.15;
-    const finMat = team === 'blue' ? arrowBandBlueMat : team === 'red' ? arrowBandRedMat : fletchMat;
-    const finA = new THREE.Mesh(bBoltFinGeoA, finMat);
-    finA.position.z = -0.76;
-    const finB = new THREE.Mesh(bBoltFinGeoB, finMat);
-    finB.position.z = -0.76;
-    g.add(shaft, collar, head, finA, finB);
+    g.add(new THREE.Mesh(getBallistaBoltStaticGeo(team), propBatchMat));
 
     if (withTrail) {
       const trail = new THREE.Mesh(bBoltTrailGeo, bBoltTrailMat);
@@ -451,8 +754,8 @@ export function createEntityVisuals(
     return g;
   }
 
-  function buildLadderMesh(l: LadderState): THREE.Group {
-    const g = new THREE.Group();
+  function buildLadderMesh(l: LadderState): THREE.Mesh {
+    const temp = new THREE.Group();
     const spanH = Math.max(1.2, l.topY - l.bottomY);
     const railH = spanH + 0.55;
     const railX = Math.max(0.32, l.halfWidth * 0.72);
@@ -461,13 +764,11 @@ export function createEntityVisuals(
     const railL = new THREE.Mesh(unitBoxGeo, woodDarkMat);
     railL.scale.set(0.11, railH, 0.11);
     railL.position.set(-railX, railH * 0.5, offsetZ);
-    railL.castShadow = true;
 
     const railR = new THREE.Mesh(unitBoxGeo, woodDarkMat);
     railR.scale.set(0.11, railH, 0.11);
     railR.position.set(railX, railH * 0.5, offsetZ);
-    railR.castShadow = true;
-    g.add(railL, railR);
+    temp.add(railL, railR);
 
     // Górne haki zaczepione o krawędź muru (w stronę -Z)
     for (const sx of [-railX, railX]) {
@@ -477,7 +778,7 @@ export function createEntityVisuals(
       const collar = new THREE.Mesh(unitBoxGeo, ironMat);
       collar.scale.set(0.15, 0.14, 0.15);
       collar.position.set(sx, spanH + 0.42, offsetZ);
-      g.add(hook, collar);
+      temp.add(hook, collar);
     }
 
     const rungWidth = railX * 2 + 0.06;
@@ -486,103 +787,38 @@ export function createEntityVisuals(
       const rung = new THREE.Mesh(unitBoxGeo, woodLightMat);
       rung.scale.set(rungWidth, 0.07, 0.07);
       rung.position.set(0, y, offsetZ + 0.04);
-      rung.castShadow = true;
-      g.add(rung);
+      temp.add(rung);
     }
 
-    g.position.set(l.x, l.bottomY, l.z);
-    g.rotation.y = Math.atan2(l.normalX, l.normalZ);
-    return g;
+    const geo = bakeGroupToGeo(temp);
+    ladderGeos.set(l.id, geo);
+
+    const mesh = new THREE.Mesh(geo, propBatchMat);
+    mesh.castShadow = true;
+    mesh.position.set(l.x, l.bottomY, l.z);
+    mesh.rotation.y = Math.atan2(l.normalX, l.normalZ);
+    return mesh;
   }
 
   function buildCatapultVisual(c: CatapultState): CatapultVisual {
     const group = new THREE.Group();
-    const trimMat = getTeamTrimMat(c.team);
 
-    // Base skids & crossbeams
-    for (const sx of [-0.9, 0.9]) {
-      const skid = new THREE.Mesh(unitBoxGeo, woodDarkMat);
-      skid.scale.set(0.28, 0.26, 2.75);
-      skid.position.set(sx, 0.42, 0.15);
-      skid.castShadow = true;
-      skid.receiveShadow = true;
-      group.add(skid);
-
-      const stripe = new THREE.Mesh(unitBoxGeo, trimMat);
-      stripe.scale.set(0.31, 0.1, 1.3);
-      stripe.position.set(sx, 0.44, 0.15);
-      group.add(stripe);
-    }
-
-    for (const sz of [-0.85, 0.25, 1.15]) {
-      const beam = new THREE.Mesh(unitBoxGeo, woodMidMat);
-      beam.scale.set(2.06, 0.22, 0.24);
-      beam.position.set(0, 0.38, sz);
-      beam.castShadow = true;
-      group.add(beam);
-    }
-
-    // Four sturdy wheels
-    for (const sx of [-1.14, 1.14]) {
-      for (const sz of [-0.72, 1.02]) {
-        const wheel = new THREE.Mesh(catapultWheelGeo, woodDarkMat);
-        wheel.position.set(sx, 0.38, sz);
-        wheel.castShadow = true;
-        const rim = new THREE.Mesh(catapultRimGeo, ironMat);
-        rim.position.set(sx, 0.38, sz);
-        group.add(wheel, rim);
-      }
-    }
-
-    // A-frame uprights & padded stop crossbar
-    for (const sx of [-0.72, 0.72]) {
-      const frontStrut = new THREE.Mesh(unitBoxGeo, woodMidMat);
-      frontStrut.scale.set(0.22, 1.56, 0.22);
-      frontStrut.position.set(sx, 1.18, -0.58);
-      frontStrut.rotation.x = -0.22;
-      frontStrut.castShadow = true;
-
-      const rearStrut = new THREE.Mesh(unitBoxGeo, woodMidMat);
-      rearStrut.scale.set(0.22, 1.72, 0.22);
-      rearStrut.position.set(sx, 1.14, 0.04);
-      rearStrut.rotation.x = 0.38;
-      rearStrut.castShadow = true;
-      group.add(frontStrut, rearStrut);
-    }
-
-    const crossbar = new THREE.Mesh(unitBoxGeo, woodDarkMat);
-    crossbar.scale.set(1.76, 0.24, 0.26);
-    crossbar.position.set(0, 1.88, -0.36);
-    crossbar.castShadow = true;
-    const pad = new THREE.Mesh(unitBoxGeo, leatherMat);
-    pad.scale.set(0.75, 0.28, 0.14);
-    pad.position.set(0, 1.88, -0.22);
-    group.add(crossbar, pad);
-
-    // Torsion rope roller
-    const roller = new THREE.Mesh(unitCylGeo, ropeMat);
-    roller.rotation.z = Math.PI / 2;
-    roller.scale.set(0.42, 1.62, 0.42);
-    roller.position.set(0, 0.56, 0.25);
-    group.add(roller);
+    const frame = new THREE.Mesh(getCatapultFrameGeo(c.team), propBatchMat);
+    frame.castShadow = true;
+    frame.receiveShadow = true;
+    group.add(frame);
 
     // Throwing arm (extends toward local +Z)
     const armPivot = new THREE.Group();
     armPivot.position.set(0, 0.58, 0.25);
 
-    const arm = new THREE.Mesh(unitBoxGeo, woodLightMat);
-    arm.scale.set(0.22, 0.2, 2.02);
-    arm.position.set(0, 0.06, 0.96);
+    const arm = new THREE.Mesh(getCatapultArmGeo(), propBatchMat);
     arm.castShadow = true;
-
-    const cup = new THREE.Mesh(catapultCupGeo, ironMat);
-    cup.position.set(0, 0.18, 1.9);
-    cup.castShadow = true;
 
     const cupSeat = new THREE.Mesh(catapultSeatGlowGeo, catapultSeatGlowMat);
     cupSeat.position.set(0, 0.3, 1.9);
 
-    armPivot.add(arm, cup, cupSeat);
+    armPivot.add(arm, cupSeat);
     group.add(armPivot);
 
     const readyRingMat = new THREE.MeshBasicMaterial({
@@ -631,28 +867,11 @@ export function createEntityVisuals(
 
   function buildBallistaVisual(b: BallistaState): BallistaVisual {
     const group = new THREE.Group();
-    const trimMat = getTeamTrimMat(b.team);
 
     // Stationary tripod pedestal aligned to baseYaw
-    const post = new THREE.Mesh(unitCylGeo, woodDarkMat);
-    post.scale.set(0.32, BALLISTA_MUZZLE_HEIGHT - 0.04, 0.32);
-    post.position.y = (BALLISTA_MUZZLE_HEIGHT - 0.04) * 0.5;
-    post.castShadow = true;
-    const ironCollar = new THREE.Mesh(unitCylGeo, ironMat);
-    ironCollar.scale.set(0.4, 0.16, 0.4);
-    ironCollar.position.y = BALLISTA_MUZZLE_HEIGHT - 0.14;
-    group.add(post, ironCollar);
-
-    for (let i = 0; i < 3; i++) {
-      const ang = (i * Math.PI * 2) / 3 + Math.PI;
-      const leg = new THREE.Mesh(unitBoxGeo, woodMidMat);
-      leg.scale.set(0.18, 1.05, 0.18);
-      leg.position.set(Math.sin(ang) * 0.48, 0.38, Math.cos(ang) * 0.48);
-      leg.rotation.y = ang;
-      leg.rotation.x = -0.68;
-      leg.castShadow = true;
-      group.add(leg);
-    }
+    const pedestal = new THREE.Mesh(getBallistaPedestalGeo(), propBatchMat);
+    pedestal.castShadow = true;
+    group.add(pedestal);
 
     const readyRing = new THREE.Mesh(ballistaRingGeo, ballistaReadyRingMat);
     readyRing.position.y = 0.06;
@@ -665,38 +884,9 @@ export function createEntityVisuals(
     pitchGroup.position.y = BALLISTA_MUZZLE_HEIGHT;
     pitchGroup.rotation.x = b.pitch;
 
-    const stock = new THREE.Mesh(unitBoxGeo, woodMidMat);
-    stock.scale.set(0.28, 0.18, 2.2);
-    stock.position.set(0, -0.04, -0.18);
-    stock.castShadow = true;
-    pitchGroup.add(stock);
-
-    const railTrim = new THREE.Mesh(unitBoxGeo, trimMat);
-    railTrim.scale.set(0.32, 0.08, 0.9);
-    railTrim.position.set(0, -0.06, -0.05);
-    pitchGroup.add(railTrim);
-
-    const crossbar = new THREE.Mesh(unitBoxGeo, woodDarkMat);
-    crossbar.scale.set(1.06, 0.22, 0.32);
-    crossbar.position.set(0, -0.02, -0.78);
-    crossbar.castShadow = true;
-    pitchGroup.add(crossbar);
-
-    for (const sx of [-BALLISTA_ARM_PIVOT_X, BALLISTA_ARM_PIVOT_X]) {
-      const drum = new THREE.Mesh(ballistaDrumGeo, ropeMat);
-      drum.position.set(sx, 0.02, -0.78);
-      drum.castShadow = true;
-      const cap = new THREE.Mesh(unitCylGeo, ironMat);
-      cap.scale.set(0.36, 0.08, 0.36);
-      cap.position.set(sx, 0.31, -0.78);
-      pitchGroup.add(drum, cap);
-    }
-
-    // Operator rear handles
-    const gripBar = new THREE.Mesh(unitBoxGeo, ironMat);
-    gripBar.scale.set(0.56, 0.065, 0.065);
-    gripBar.position.set(0, 0.02, 0.88);
-    pitchGroup.add(gripBar);
+    const turret = new THREE.Mesh(getBallistaTurretGeo(b.team), propBatchMat);
+    turret.castShadow = true;
+    pitchGroup.add(turret);
 
     const leftArmPivot = new THREE.Group();
     leftArmPivot.position.set(-BALLISTA_ARM_PIVOT_X, BALLISTA_ARM_PIVOT_Y, BALLISTA_ARM_PIVOT_Z);
@@ -747,35 +937,13 @@ export function createEntityVisuals(
     const group = new THREE.Group();
     const bodyGroup = new THREE.Group();
 
-    const body = new THREE.Mesh(barrelBodyGeo, barrelRedMat);
-    body.position.y = BARREL_HEIGHT * 0.5;
+    const body = new THREE.Mesh(getBarrelStaticGeo(), propBatchMat);
     body.castShadow = true;
     body.receiveShadow = true;
 
-    const belly = new THREE.Mesh(barrelBellyGeo, barrelRedMat);
-    belly.position.y = BARREL_HEIGHT * 0.5;
-
-    const hazard = new THREE.Mesh(barrelHazardGeo, barrelHazardMat);
-    hazard.position.y = BARREL_HEIGHT * 0.5;
-
-    const lid = new THREE.Mesh(barrelCapGeo, woodDarkMat);
-    lid.position.y = BARREL_HEIGHT - 0.01;
-
-    bodyGroup.add(body, belly, hazard, lid);
-
-    for (const bandY of [0.16, BARREL_HEIGHT - 0.16]) {
-      const band = new THREE.Mesh(barrelBandGeo, ironMat);
-      band.position.y = bandY;
-      bodyGroup.add(band);
-    }
-
-    // Lit fuse & flickering ember
-    const fuse = new THREE.Mesh(barrelFuseGeo, ropeMat);
-    fuse.position.set(0.04, BARREL_HEIGHT + 0.1, 0.03);
-    fuse.rotation.z = -0.35;
     const ember = new THREE.Mesh(barrelEmberGeo, barrelEmberMat);
     ember.position.set(0.09, BARREL_HEIGHT + 0.22, 0.03);
-    bodyGroup.add(fuse, ember);
+    bodyGroup.add(body, ember);
 
     // Scorch mark & respawn telegraph ring
     const scorch = new THREE.Mesh(barrelScorchGeo, barrelScorchMat);
@@ -851,6 +1019,8 @@ export function createEntityVisuals(
     stuckArrowMeshes.clear();
     for (const mesh of ladderMeshes.values()) scene.remove(mesh);
     ladderMeshes.clear();
+    for (const geo of ladderGeos.values()) geo.dispose();
+    ladderGeos.clear();
     for (const vis of catapultVisuals.values()) {
       scene.remove(vis.group);
       vis.readyRingMat.dispose();
@@ -1003,6 +1173,11 @@ export function createEntityVisuals(
         if (!aliveLadderIds.has(id)) {
           scene.remove(mesh);
           ladderMeshes.delete(id);
+          const geo = ladderGeos.get(id);
+          if (geo) {
+            geo.dispose();
+            ladderGeos.delete(id);
+          }
         }
       }
 
@@ -1321,6 +1496,17 @@ export function createEntityVisuals(
         scene.remove(fv.group, fv.beacon);
         fv.beaconMat.dispose();
       }
+      for (const g of arrowStaticGeos.values()) g.dispose();
+      arrowStaticGeos.clear();
+      for (const g of ballistaBoltStaticGeos.values()) g.dispose();
+      ballistaBoltStaticGeos.clear();
+      for (const g of catapultFrameGeos.values()) g.dispose();
+      catapultFrameGeos.clear();
+      catapultArmGeo?.dispose();
+      ballistaPedestalGeo?.dispose();
+      for (const g of ballistaTurretGeos.values()) g.dispose();
+      ballistaTurretGeos.clear();
+      barrelStaticGeo?.dispose();
       for (const g of extraGeos) g.dispose();
       for (const m of extraMats) m.dispose();
       disposeSharedCharacterAssets(shared);

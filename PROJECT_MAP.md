@@ -9,47 +9,47 @@
 
 ## 2. File Tree (`src/`, orientacyjne rozmiary)
 src/
-├── main.ts (20 KB)            # orkiestrator pętli gry i faz [zweryfikowano + patch wdrożony]
-├── types.ts (6.5+ KB)         # współdzielone kontrakty danych (+ interactables) [zweryfikowano]
-├── config.ts (9+ KB)          # stałe fizyki, balansu, interactables, CTF, AI, menu [zweryfikowano]
+├── main.ts (20 KB)            # orkiestrator pętli gry i faz
+├── types.ts (6.5+ KB)         # współdzielone kontrakty danych (+ interactables)
+├── config.ts (9+ KB)          # stałe fizyki, balansu, interactables, CTF, AI, menu
 ├── style.css (58 KB)          # wszystkie style (desktop + mobile + modale)
 ├── vite-env.d.ts (0.25 KB)
 ├── sim.ts (0.3 KB)            # barrel re-eksportujący `src/sim/*`
 ├── sim/
-│   ├── step.ts (8+ KB)        # krok symulacji (+ drabiny, balisty, katapulty, launch) [zweryfikowano]
-│   ├── spawn.ts (14+ KB)      # cykl życia świata, spawny (+ build/reset/release interactables) [zweryfikowano]
-│   ├── combat.ts (17.5+ KB)   # obrażenia, blok, ataki (+ beczki, release on death) [zweryfikowano]
-│   ├── projectiles.ts (12+ KB)# pociski (+ ballista_bolt, trafienia w beczki) [zweryfikowano + patch przekazany]
-│   ├── ctf.ts (6.8 KB)
-│   ├── interactables.ts       # drabiny, katapulty, balisty, beczki wybuchowe (rozmiar do uzupełnienia) [zweryfikowano + patch wdrożony]
+│   ├── step.ts (8+ KB)        # krok symulacji (ruch, drabiny, balisty, katapulty, launch)
+│   ├── spawn.ts (14+ KB)      # cykl życia świata, spawny, build/reset/release interactables
+│   ├── combat.ts (17.5+ KB)   # obrażenia, blok, ataki, beczki, release on death
+│   ├── projectiles.ts (12+ KB)# pociski (w tym ballista_bolt, trafienia w beczki)
+│   ├── ctf.ts (6.8 KB)        # logika flag i zegar meczu
+│   ├── interactables.ts       # drabiny, katapulty, balisty, beczki wybuchowe
 │   └── helpers.ts (3.8 KB)
 ├── ai.ts (35 KB)              # boty + zahardkodowane lane waypoints
-├── maps/                      # niezmieniane podczas prac nad interactables
-│   ├── types.ts (2.5+ KB)     # geometria map + opcjonalne definicje interactables
+├── maps/
+│   ├── types.ts (2.5+ KB)     # geometria map + definicje interactables
 │   ├── dataRegistry.ts (0.6 KB)
 │   ├── visualTypes.ts (0.15 KB)
 │   ├── visualRegistry.ts (0.65 KB)
-│   ├── shared/                # współdzielone helpery map (rozmiary do uzupełnienia)
+│   ├── shared/                # współdzielone helpery map
 │   │   ├── math.ts
 │   │   ├── terrain.ts
 │   │   ├── textures.ts
 │   │   └── visualKit.ts
-│   ├── forestValley/  data.ts, textures.ts, visual.ts   # [na shared/; rozmiary do uzupełnienia]
-│   ├── blackmire/     data.ts, textures.ts, visual.ts   # [na shared/; rozmiary do uzupełnienia]
-│   └── citadel/       data.ts, textures.ts, visual.ts   # [na shared/; rozmiary do uzupełnienia]
-├── render.ts (~22 KB, rozmiar do ew. odświeżenia) # renderer Three.js + kamera [zweryfikowano + patch przekazany]
-│   ├── entities.ts (rozmiar do odświeżenia)       # meshe jednostek, flag, pocisków, FX i interactables [zweryfikowano + patch przekazany]
-│   ├── characterModels.ts (54 KB)                # [exports only]
-│   ├── characterAnim.ts (30 KB)                  # [exports only]
+│   ├── forestValley/  data.ts, textures.ts, visual.ts   # [na shared/, + interactables]
+│   ├── blackmire/     data.ts, textures.ts, visual.ts   # [na shared/, + interactables]
+│   └── citadel/       data.ts, textures.ts, visual.ts   # [na shared/, + interactables]
+├── render.ts (~22 KB)         # renderer Three.js + kamera
+│   ├── entities.ts (20 KB)    # meshe jednostek, flag, pocisków, FX i interactables
+│   ├── characterModels.ts (54 KB) # [exports only]
+│   ├── characterAnim.ts (30 KB)   # [exports only]
 │   ├── particles.ts (5.8 KB)
 │   └── overlay.ts (5.8 KB)
-├── audio.ts (rozmiar do odświeżenia)
-├── hud.ts (23+ KB)            # HUD + interact prompt / mobile button [zweryfikowano]
-├── input.ts (18+ KB)          # wejście desktop/touch (+ KeyE / #btn-interact, KeyQ special) [zweryfikowano]
+├── audio.ts (62 KB)           # proceduralny Web Audio (SFX + muzyka)
+├── hud.ts (23+ KB)            # HUD + interact prompt / mobile button
+├── input.ts (18+ KB)          # wejście desktop/touch (KeyE / #btn-interact, KeyQ special)
 ├── menu.ts (18 KB)
 ├── modals.ts (14.5 KB)
 ├── mobile.ts (4.1 KB)
-├── onboarding.ts (10 KB)      # niezmieniany podczas prac nad interactables
+├── onboarding.ts (10 KB)
 ├── saveService.ts (10 KB)
 ├── economy.ts (1.7 KB)
 ├── ads.ts (2.8 KB)
@@ -58,7 +58,7 @@ src/
 
 ## 3. Core Types & Constants
 
-### `src/types.ts` [zweryfikowano]
+### `src/types.ts`
 - Unions:
   - `Team`: `'blue' | 'red'`
   - `Role`: `'knight' | 'spearman' | 'archer' | 'mage'`
@@ -71,10 +71,10 @@ src/
   - `AnimState`: `'idle' | 'run' | 'jump' | 'attack' | 'block' | 'special' | 'stun' | 'freeze' | 'dead'`
   - `FeedbackKind`: `'swing' | 'dash_start' | 'spear_throw' | 'spear_stick' | 'spear_pickup' | 'shoot_arrow' | 'arrow_stick' | 'volley_start' | 'cast_bolt' | 'magic_blast' | 'cast_frost' | 'frost_blast' | 'catapult_launch' | 'ballista_enter' | 'ballista_exit' | 'ballista_fire' | 'barrel_explode' | 'hit' | 'guard_break' | 'kill' | 'jump' | 'land' | 'flag_pickup' | 'flag_drop' | 'flag_return' | 'flag_score' | 'match_end'`
 - Key Interfaces:
-  - `MatchConfig`: `{ mode: GameMode; mapId: MapId; blueCount: number; redCount: number; playerRole?: Role }` *(nieaktualny komentarz przy `playerRole?: Role`: „do czasu aktualizacji menu.ts; domyślnie 'knight'”)*
+  - `MatchConfig`: `{ mode: GameMode; mapId: MapId; blueCount: number; redCount: number; playerRole?: Role }`
   - `ModeOption` / `MapOption`: `{ id, label, available, note? }`
   - `Vec3`: `{ x, y, z }`; `CameraPose`: `{ pos: Vec3; dir: Vec3 }`
-  - `Command`: `{ moveX, moveZ, jump, aimYaw, aimDirX, aimDirY, aimDirZ, attack, block, special, interact?: boolean }` *(nieaktualny komentarz przy `interact?: boolean`: „do czasu aktualizacji main.ts”, choć `main.ts` już go przekazuje)*
+  - `Command`: `{ moveX, moveZ, jump, aimYaw, aimDirX, aimDirY, aimDirZ, attack, block, special, interact?: boolean }`
   - `RoleStats`: `{ label, specialLabel, maxHp, speed, attackRange, attackDamage, attackCooldown, preferredRange, projectileSpeed (0=melee), blockReduction (0..1), blockSpeedMult, specialCooldown, guardHitDamage }`
   - `UnitSpawnDef`: `{ team, role, x, z, isPlayer? }`
   - `Unit`: identity (`id, name, team, role, pendingRole, isPlayer`), vitals/guard (`alive, hp, maxHp, guard, maxGuard, guardRegenDelayTimer, isBlocking`), statuses/timers (`stunTimer, freezeTimer, chillTimer, specialCooldown, specialMaxCooldown, specialActiveTimer, attackSlowTimer, carrierSpeedBoostTimer, hasSpear`), pos/spawn (`x, y, z, yaw, spawnX, spawnZ`), stats (`kills, deaths, assists, flags`), combat/anim (`attackTimer, swingTimer, swingDuration, attackComboStep: 0|1, animState, speedNorm, hitFlashTimer, blockFlashTimer, respawnTimer, regenDelayTimer, recentDamagers: Map<number, number>`), AI (`focusTargetId, focusTimer, followPlayer, escortTimer, escortOrbitDir, escortFlipTimer, escortFlipCooldown`), physics/dash/launch/interact (`kbX, kbY, kbZ, kbTimer, launchVx, launchVz, launchTimer, launchMaxTimer, launchAirControl, onLadderId: number|null, occupiedBallistaId: number|null, dashTimer, dashDirX, dashDirZ, dashHitIds: Set<number>, body: RAPIER.RigidBody, collider: RAPIER.Collider, wasGrounded`).
@@ -92,7 +92,7 @@ src/
   - `FeedbackEvent`: `{ id, kind, x/y/z, team?, role?, amount?, isBlocked?, isHeavy?, isFreeze?, isKill?, attackerIsPlayer?, targetIsPlayer?, isVictory? }`
   - `SimState`: `{ world: RAPIER.World, map: MapData, config, units, player, projectiles, droppedSpears, stuckArrows, effects, flags, ladders, catapults, ballistas, barrels, barrelColliderToId: Map<number, number>, interactPrompt: InteractPrompt|null, colliderToUnit: Map<number, Unit>, staticWallHandles: Set<number>, blueFlags, redFlags, blueKills, redKills, matchTimeLeft, isOvertime, matchPhase, winner, events, killNotice, simTime, blueWaveTimer, redWaveTimer, feedbackEvents, hitStopTimer, manualPlayerRespawn }`
 
-### `src/config.ts` [zweryfikowano]
+### `src/config.ts`
 - Physics & unit capsule: `FIXED_STEP = 1/60`, `MAX_FRAME_TIME = 0.05`, `JUMP_IMPULSE = 6.5`, `UNIT_RADIUS = 0.45`, `UNIT_HALF_HEIGHT = 0.45`, `UNIT_FEET_OFFSET = 0.90`, `UNIT_CHEST_OFFSET = 0.35`, `GROUND_RAY_LENGTH = UNIT_FEET_OFFSET + 0.16`, `SWING_DURATION = 0.24`.
 - Guard & block: `GUARD_MAX = 100`, `GUARD_REGEN_DELAY = 1.2`, `GUARD_REGEN_RATE = 25`, `GUARD_BREAK_STUN = 0.9`, `GUARD_BREAK_REGEN_DELAY = 1.6`, `BLOCK_HALF_ANGLE_DEG = 70` (`BLOCK_CONE_COS`), `BLOCK_KNOCKBACK_MULT = 0.45`.
 - Roles (`ROLE_ORDER = ['knight','spearman','archer','mage']`, `ROLE_STATS`):
@@ -113,11 +113,11 @@ src/
 ## 4. Modules
 
 ### Core / Entry
-#### `src/main.ts` [zweryfikowano + patch wdrożony]
+#### `src/main.ts`
 - Role: bootstrap aplikacji, pętla gry (fixed timestep), spinanie modułów, `appPhase` (`'menu' | 'playing'`), pauza, pointer lock, orientacja, `webglcontextlost` i nagrody po meczu.
 - Exports: brak (wywołuje `void start()`).
 - Stałe lokalne: `MAX_SUBSTEPS = 4`, `CONTEXT_LOST_RELOAD_DELAY_MS = 3500`.
-- Pomocnicze lokalne (dodane w patchu): `clamp(v, min, max)`, `wrapAngle(a)`.
+- Pomocnicze lokalne: `clamp(v, min, max)`, `wrapAngle(a)`.
 - Kontrakty wywołań:
   - `stepSimulation(sim, { moveX, moveZ, jump, aimYaw, aimDirX, aimDirY, aimDirZ, attack, block, special, interact }, FIXED_STEP)`
   - `render.sync(sim, input.yaw, input.pitch, getCamDist, inMenu, menuTime)` + `render.draw()`
@@ -127,8 +127,8 @@ src/
   - `perfOverlay.record({ frameMs, simMs, renderMs, drawCalls, triangles, aliveUnits, totalUnits, projectiles })`
 - Zachowanie & Gotchas:
   - Ustawia `sim.manualPlayerRespawn = true`; `interact` liczy się do `movedOrActedThisMatch`.
-  - **Celowanie balistą (naprawione):** gdy gracz jest na baliście przed krokiem fizyki, `main.ts` omija `computePlayerAimDir(sim, render.getCameraPose())` (które powodowało sprzężenie zwrotne i dryf elewacji do `BALLISTA_ELEV_MAX`). Liczy `yawDiff = clamp(wrapAngle(input.yaw - b.baseYaw), -b.yawHalfArc, b.yawHalfArc)` i `aimPitch = clamp(b.pitch - input.pitch, BALLISTA_ELEV_MIN, BALLISTA_ELEV_MAX)` (`input.pitch` ma znak odwrotny względem `BallistaState.pitch`). Po kroku bez hitstopu: jeśli dalej na baliście -> `input.yaw = ballistaAfter.yaw`, `input.pitch = 0` (bufor delty, brak martwej strefy); jeśli opuścił/spadł/zginął -> `input.yaw = ballistaBefore.yaw`, `input.pitch = clamp(-ballistaBefore.pitch, PITCH_MIN, PITCH_MAX)`.
-  - **Hitstop (naprawione):** `input.consumeActionBuffers()` uruchamia się wyłącznie gdy `!wasHitStop`, więc pojedyncze wciśnięcia `E`/`Q`/`Space`/`F`/`LMB` w trakcie ~45–55 ms hitstopu nie przepadają.
+  - **Celowanie balistą:** gdy gracz jest na baliście przed krokiem fizyki, `main.ts` omija `computePlayerAimDir(...)` i liczy deltę `yawDiff = clamp(wrapAngle(input.yaw - b.baseYaw), -b.yawHalfArc, b.yawHalfArc)` oraz `aimPitch = clamp(b.pitch - input.pitch, BALLISTA_ELEV_MIN, BALLISTA_ELEV_MAX)` (`input.pitch` ma znak odwrotny względem `BallistaState.pitch`). Po kroku bez hitstopu: jeśli dalej na baliście -> `input.yaw = ballistaAfter.yaw`, `input.pitch = 0`; jeśli opuścił/spadł/zginął -> `input.yaw = ballistaBefore.yaw`, `input.pitch = clamp(-ballistaBefore.pitch, PITCH_MIN, PITCH_MAX)`.
+  - **Hitstop:** `input.consumeActionBuffers()` uruchamia się wyłącznie gdy `!wasHitStop`, więc pojedyncze wciśnięcia akcji w trakcie hitstopu nie przepadają.
   - `hideLoadingOverlay()` po transition / 450 ms usuwa `#loading-overlay` z DOM (`overlay.remove()`).
   - Akumulator ograniczony przez `MAX_FRAME_TIME` i `MAX_SUBSTEPS = 4` (przy nadmiarze zeruje `accumulator = 0`).
   - `matchRunId` chroni async `showRewardedAd('double_match_reward')` przed przyznaniem nagrody po resecie/wyjściu do menu.
@@ -148,7 +148,7 @@ src/
 - Exports: `allocUnitId`, `allocProjectileId`, `allocSpearId`, `allocStuckArrowId`, `allocFxId`, `allocKillNoticeId`, `clampX(state, v)`, `clampZ(state, v)` (margines `1.5`), `getFlagHomePos(map, team)`, `getFlagHomeY(map, team)` (`getHeight + 0.3`), `emitFeedback(state, ev)`, `pushEvent(state, text, tone)` (maks. `6`), `hasLineOfSight(state, x1, y1, z1, x2, y2, z2)`, `removeOwnerSpears(state, ownerId)`, `findClosestUnitInRadius(state, x, z, radius, filter)`, `spawnProjectile(state, shooter, cmd, kind, speed, damage, guardDamage, knockback, radius, gravity, life, splashRadius)`.
 - Gotchas: liczniki ID są globalne na poziomie modułu (nie zerują się przy resecie/zmianie mapy); `hasLineOfSight` sprawdza wyłącznie `state.staticWallHandles`; `spawnProjectile` startuje `0.78` przed jednostką na `y + UNIT_CHEST_OFFSET`.
 
-#### `src/sim/interactables.ts` [zweryfikowano + patch wdrożony]
+#### `src/sim/interactables.ts`
 - Role: budowa, reset, obsługa i prompt dla drabin, katapult, balist oraz beczek wybuchowych.
 - Exports: `BarrelDamagePayload`, `BarrelDamageHandler`, `buildInteractables(state, map)`, `resetInteractables(state)`, `releaseUnitInteractables(state, u)`, `launchPlayerFromCatapult(state, u, c): boolean`, `exitBallista(state, u): boolean`, `tryInteractWithNearby(state, u): 'ballista_enter' | 'catapult_launch' | null`, `updateOccupiedBallista(state, u, cmd, allowFire): boolean`, `LadderStepResult`, `updateLadderForPlayer(state, u, cmd, grounded, velY)`, `detonateBarrel(state, startBarrel, detonatorTeam, sourceUnitId, onDamageUnit?): number`, `tryHitBarrelByHandle(state, colliderHandle, detonatorTeam, sourceUnitId, onDamageUnit?): boolean`, `tryHitBarrelsInSphere(state, x, y, z, radius, detonatorTeam, sourceUnitId, onDamageUnit?): number`, `updateInteractables(state, dt)`, `computeInteractPrompt(state)`.
 - Zachowanie & Gotchas:
@@ -159,10 +159,10 @@ src/
   - **Drabina:** chwyt w strefie `|sideDist| <= halfWidth + 0.25`, `frontDist` w `[-0.25, reach]`, `feetY` w `[bottomY - 0.35, topY + 0.15]`; wspinaczka gdy ruch w stronę ściany (`intoWallDot > 0.35`), złapanie w locie przy `!grounded && velY < -0.5 && feetY > bottomY + 0.4`, odczepienie przy `intoWallDot < -0.35` lub na dole (`grounded && feetY <= bottomY + 0.12`), bez ruchu zsuwanie `LADDER_DESCEND_SPEED`; na szczycie (`feetY >= topY - 0.12`) teleport na `x - normalX * exitForward`, `y = topY + UNIT_FEET_OFFSET + 0.06`, `z - normalZ * exitForward`. **Nie blokuje nosiciela flagi**.
   - **Katapulta:** ograniczona do `def.team` (jeśli podane) i blokowana przy niesieniu flagi; trajektoria liczona wprost do `landing` (nie zależy od `facingYaw`) dla `CATAPULT_GRAVITY = 15.0`, `startY = c.y + UNIT_FEET_OFFSET + 0.35`, `apexY = Math.max(startY, targetY) + Math.max(4, arcHeight)`, `flightTime = Math.max(0.5, tUp + tDown)`, `launchMaxTimer = flightTime + 0.6`, air control `CATAPULT_AIR_CONTROL_SPEED`.
   - **Balista:** `def.team` to tylko kolor/sztandar (wejść może gracz dowolnej drużyny); **nie blokuje nosiciela flagi**. `setTranslation` sadza gracza w odległości `BALLISTA_SEAT_BACK` za balistą **bez sprawdzania kolizji ze ścianą/krawędzią** (`exitBallista` zostawia gracza w miejscu siedziska). `b.yaw` przycinany do `baseYaw ± yawHalfArc`, `b.pitch = asin(clamp(cmd.aimDirY, -1, 1))` przycinany do `BALLISTA_ELEV_MIN/MAX`; pocisk `kind: 'ballista_bolt'`, przy strzale `u.swingTimer = u.swingDuration = 0.24`.
-  - **Beczka wybuchowa:** jeden stały `RigidBody` z koliderami cylindrycznymi **celowo poza `staticWallHandles`** (nie blokuje `hasLineOfSight`). `detonateBarrel` używa iteracyjnej kolejki BFS i natychmiast ustawia `alive = false` + wyłącza kolider (brak ryzyka nieskończonej pętli). Eksplozja (`barrel_blast`, `duration: 0.42`, `cy = y + BARREL_HEIGHT * 0.55`) odrzuca **obie drużyny** (w tym sojuszników, zwalnia z drabin/balist przez `releaseUnitInteractables`) w górę i na boki z `falloff = 1 - 0.35 * (dist / BARREL_BLAST_RADIUS)` (`launchMaxTimer = 0.85`, air control tylko dla gracza), a obrażenia (`unblockable: true`, na razie płaskie `BARREL_DAMAGE` w całym promieniu — sąsiadujące beczki kumulują obrażenia w łańcuchu, `threatDir = -n`) zadaje tylko wrogom (`u.team !== detonatorTeam`). Reakcja łańcuchowa w `BARREL_BLAST_RADIUS` dziedziczy drużynę i sprawcę. Respawn po `respawnDuration` (dom. `30 s`).
-  - **`tryHitBarrelsInSphere` (naprawione):** sprawdza `hasLineOfSight(state, x, originY, z, barrel.x, barrelCy, barrel.z)` z `originY = Math.max(state.map.getHeight(x, z) + 0.6, y)`, więc zaklęcia maga nie detonują beczek przez cienkie mury (kolidery beczek nie są w `staticWallHandles`, więc promień nie blokuje się na samej beczce).
+  - **Beczka wybuchowa:** jeden stały `RigidBody` z koliderami cylindrycznymi **celowo poza `staticWallHandles`** (nie blokuje `hasLineOfSight`). `detonateBarrel` używa iteracyjnej kolejki BFS i natychmiast ustawia `alive = false` + wyłącza kolider. Eksplozja (`barrel_blast`, `duration: 0.42`, `cy = y + BARREL_HEIGHT * 0.55`) odrzuca **obie drużyny** (w tym sojuszników, zwalnia z drabin/balist przez `releaseUnitInteractables`) w górę i na boki z `falloff = 1 - 0.35 * (dist / BARREL_BLAST_RADIUS)` (`launchMaxTimer = 0.85`, air control tylko dla gracza), a obrażenia (`unblockable: true`, płaskie `BARREL_DAMAGE` w całym promieniu — sąsiadujące beczki kumulują obrażenia w łańcuchu, `threatDir = -n`) zadaje tylko wrogom (`u.team !== detonatorTeam`). Reakcja łańcuchowa w `BARREL_BLAST_RADIUS` dziedziczy drużynę i sprawcę. Respawn po `respawnDuration` (dom. `30 s`).
+  - `tryHitBarrelsInSphere` sprawdza `hasLineOfSight(state, x, originY, z, barrel.x, barrelCy, barrel.z)` z `originY = Math.max(state.map.getHeight(x, z) + 0.6, y)`.
 
-#### `src/sim/spawn.ts` [zweryfikowano]
+#### `src/sim/spawn.ts`
 - Role: cykl życia `RAPIER.World` (`gravity y = -15`), budowa koliderów mapy, formacje spawnu, tworzenie/respawn/zmiana klas jednostek oraz inicjalizacja/reset obiektów interaktywnych.
 - Exports: `createSimulation(initialConfig, map): Promise<SimState>`, `setSimulationMap(state, map, config)`, `applyMatchConfig(state, config)`, `resetSimulation(state)`, `respawnUnit(state, u): boolean`, `setUnitRespawnRole(state, unit, newRole): boolean`, `triggerPlayerRespawn(state): boolean`, `switchUnitRole(state, unit, newRole)`.
 - Gotchas:
@@ -170,29 +170,29 @@ src/
   - Kolejność klas botów: Blue `['spearman', 'archer', 'mage', 'knight']`, Red `ROLE_ORDER`.
   - `buildMapColliders`: `trimesh` (`map.terrain`), `cuboid` (`map.boxes`, pomija `kind === 'road'`, ignoruje `rotX`, stosuje `rotY`), `cylinder` (`cylinders`/`trees` z `collidable`), `ball` (`Math.min(sx, sz) * 0.42` dla `boulders`) — wszystkie w `state.staticWallHandles`. Kolidery beczek buduje osobno `buildInteractables` (wywoływane w `createSimulation` i `setSimulationMap` zaraz po `buildMapColliders`).
   - `createUnit` inicjalizuje pola `kbY = 0`, `launchVx/Vz/Timer/MaxTimer/AirControl = 0`, `onLadderId = null`, `occupiedBallistaId = null`.
-  - `resetSimulation` woła `applyMatchConfig`, które po usunięciu ciał jednostek wywołuje `resetInteractables(state)` (resetuje katapulty, balisty, beczki, `interactPrompt` i pola lotu/interakcji na jednostkach). `respawnUnit` woła `releaseUnitInteractables(state, u)` oraz `u.body.setGravityScale(1.0, true)`.
+  - `resetSimulation` woła `applyMatchConfig`, które po usunięciu ciał jednostek wywołuje `resetInteractables(state)`. `respawnUnit` woła `releaseUnitInteractables(state, u)` oraz `u.body.setGravityScale(1.0, true)`.
   - Kapsuła jednostki: zablokowane rotacje, `friction = 0` (`Min`), `restitution = 0` (`Min`). `main.ts` używa pary `setUnitRespawnRole` + `triggerPlayerRespawn` zamiast `switchUnitRole`.
   - Domyślnie `manualPlayerRespawn = false` (`main.ts` przestawia na `true`).
 
-#### `src/sim/step.ts` [zweryfikowano]
+#### `src/sim/step.ts`
 - Role: pojedynczy krok symulacji (`dt`): hitstop, timery, regen, check podłoża, lot balistyczny, drabiny, balisty, katapulty, ruch, `animState`, `world.step()`, podsystemy i fale respawnów.
 - Exports: `stepSimulation(state: SimState, playerCmd: Command, dt: number)`.
 - Kolejność: `matchPhase` check -> `hitStopTimer` (przy `> 0` wraca na samym początku) -> pętla jednostek (timery, regen guard/HP gracza, raycast podłoża `GROUND_RAY_LENGTH` + `land` przy `vel.y < -3.0`, `kbY`, knockback decay `/ 0.22`, aktualizacja `launchTimer`, obsługa zajętej balisty -> `onBallista` / `stun||freeze` / `dash` / `computeBotCommand`/`playerCmd` z `tryInteractWithNearby`, special/block/attack, `launchTimer` air-control albo `updateLadderForPlayer` albo ruch naziemny/woda/bagno + skok, `gravityScale`, `setLinvel`, `animState`) -> `world.step()` -> sync `u.x/y/z` -> `updateInteractables` -> `updateProjectiles` -> `updateDroppedSpears` -> `updateStuckArrows` -> `updateAreaEffects` -> `updateFlagsAndTimer` -> `computeInteractPrompt` -> `blueWaveTimer`/`redWaveTimer` (przy fladze poza bazą tykają × `BOT_WAVE_FLAG_AWAY_RATE`).
 - Gotchas:
   - Przód z `aimYaw`: `(-sin(yaw), -cos(yaw))`; prawo: `(cos(yaw), -sin(yaw))`.
-  - **Interakcje:** wyjście z balisty (`playerCmd.interact`) ustawia `interactHandled = true`, co blokuje ponowne wejście w tej samej klatce, ale pozwala już w niej normalnie zaatakować/zablokować/użyć specjala. Przy wejściu na balistę (`ballista_enter`) `updateOccupiedBallista` idzie z `allowFire = false` (brak przypadkowego strzału). `stun`/`freeze` **nie wyrzucają** gracza z balisty (ustawiają tylko `allowFire = false`); operator balisty nadal otrzymuje obrażenia.
-  - **Zachowanie na drabinie:** `cmd.jump` nie robi nic (brak zeskoku spacją); gracz może **blokować** (`u.isBlocking`) oraz **atakować** (`executeAttack`); blokada specjala dotyczy tylko `knight` (`spearman`, `archer`, `mage` mogą rzucać włócznią, odpalać `volley` i `frost`). `stunTimer > 0`, `freezeTimer > 0` i `dashTimer > 0` odczepiają od drabiny (`onLadderId = null`).
+  - **Interakcje:** wyjście z balisty (`playerCmd.interact`) ustawia `interactHandled = true`, co blokuje ponowne wejście w tej samej klatce, ale pozwala już w niej normalnie zaatakować/zablokować/użyć specjala. Przy wejściu na balistę (`ballista_enter`) `updateOccupiedBallista` idzie z `allowFire = false`. `stun`/`freeze` nie wyrzucają gracza z balisty (ustawiają `allowFire = false`); operator balisty nadal otrzymuje obrażenia.
+  - **Zachowanie na drabinie:** `cmd.jump` nie robi nic (brak zeskoku spacją); gracz może blokować (`u.isBlocking`) oraz atakować (`executeAttack`); blokada specjala dotyczy tylko `knight`. `stunTimer > 0`, `freezeTimer > 0` i `dashTimer > 0` odczepiają od drabiny (`onLadderId = null`).
   - **Lot i grawitacja:** `launchTimer` kończy się przy `(grounded && vel.y <= 0 && elapsed > 0.2) || launchTimer <= 0`; podczas `stun`/`freeze` pęd `launchVx/launchVz` jest zachowywany. Boty odrzucone beczką mają `launchAirControl = 0`, więc AI nie nadpisuje wektora lotu `vx`/`vz`. `knight` ma zablokowanego `DASH` w locie (`launchTimer > 0`) i na drabinie (`onLadderId !== null`). `desiredGravity = (u.onLadderId !== null || onBallista) ? 0.0 : 1.0`.
   - W uziemieniu `waterHazard` (`feetY < surfaceY + 0.04` + `healPerSec`) jest w `if ... else if` przed `swamps` (woda wyłącza strefę bagna).
   - W samej klatce aktywacji szarży (`dash`) prędkość od razu idzie bez `kbVx/kbVz` (czyści też `onLadderId`), a `updateKnightDashHits` rusza od następnego kroku.
   - Priorytet `animState`: `freeze > stun > special (dash) > attack (swing) > idle (onBallista) > (onLadderId !== null ? (onLadderClimbing ? 'run' : 'idle') : ...) > block > jump > run (speedNorm > 0.35) > idle`.
 
-#### `src/sim/combat.ts` [zweryfikowano]
+#### `src/sim/combat.ts`
 - Role: raycast celowania i dystansu kamery, blok kierunkowy, `damageUnit`, handler obrażeń beczek, ataki podstawowe (w tym wręcz w beczki), specjale i trafienia szarży rycerza.
 - Exports: `computePlayerAimDir(state, cam): Vec3`, `computeCameraDistance(state, target, dir, maxDist): number`, `getBlockStats(u): { reduction, speedMult }`, `interface DamageOptions`, `createBarrelDamageHandler(state): BarrelDamageHandler`, `damageUnit(state, target, opts)`, `executeSpecial(state, u, cmd)`, `executeAttack(state, u, cmd)`, `updateKnightDashHits(state, u)`.
 - Gotchas:
   - `threatDirX/Z` w `DamageOptions` wskazuje **od celu w stronę zagrożenia** (`-nx, -nz`); wektor `< 0.001` liczy się jako blokowalny od przodu.
-  - `createBarrelDamageHandler`: woła `damageUnit` z `knockX = 0, knockZ = 0` (pęd ustawia `detonateBarrel` w `launchVx/launchVz/kbY`), `attackerId: payload.attackerId ?? -1` (brak killa/asysty przy braku sprawcy), `unblockable: payload.unblockable`, `isHeavy: true`.
+  - `createBarrelDamageHandler`: woła `damageUnit` z `knockX = 0, knockZ = 0` (pęd ustawia `detonateBarrel` w `launchVx/launchVz/kbY`), `attackerId: payload.attackerId ?? -1`, `unblockable: payload.unblockable`, `isHeavy: true`.
   - `computePlayerAimDir` celuje z kamery przesuniętej do klatki/głowy (`p.y + UNIT_CHEST_OFFSET` / `p.y + 1.15`, zasięg `95`, ignoruje martwych/sojuszników, fallback `50` gdy brak trafienia lub `<= 1.2`).
   - `computeCameraDistance` wyklucza wyłącznie `state.player.collider` (inne jednostki oraz beczka stojąca między graczem a kamerą mogą chwilowo przybliżyć kamerę).
   - Śmierć w `damageUnit` woła `releaseUnitInteractables(state, target)`, wyłącza `collider`/`body`, usuwa włócznie, nalicza `kills`/`assists` (`ASSIST_WINDOW`), ustawia `respawnTimer = isPlayer ? RESPAWN_TIME : BOT_WAVE_MIN_WAIT` i woła `dropCarriedFlags`. Stun/freeze nie zrzucają flagi.
@@ -208,7 +208,7 @@ src/
   - Punktowanie nie wymaga, by własna flaga była `'home'`.
   - Awaryjne upuszczenie (gdy nosiciel zniknie poza `damageUnit`) nie zaciska XZ i nie emituje `flag_drop`.
 
-#### `src/sim/projectiles.ts` [zweryfikowano + patch `updateProjectiles` przekazany]
+#### `src/sim/projectiles.ts`
 - Role: fizyka i trafienia pocisków (w tym `ballista_bolt`), eksplozje obszarowe maga i odpalanie beczek, wbijanie i odzyskiwanie włóczni, wbite strzały oraz cykl życia `AreaEffectFx`.
 - Exports: `updateProjectiles(state, dt)`, `updateDroppedSpears(state, dt)`, `updateStuckArrows(state, dt)`, `updateAreaEffects(state, dt)`.
 - Zachowanie:
@@ -218,10 +218,9 @@ src/
   - `arrow` (`plantStuckArrow` tylko przy trafieniu środowiska bez beczki, limit FIFO `ARROW_STUCK_MAX`, cofnięcie `0.22`).
   - `ballista_bolt` (`isHeavy: true`, nie przebija wrogów — znika po pierwszym trafieniu w jednostkę, `guardDamage = GUARD_MAX`, przy `envHit` bez beczki emituje jedynie `arrow_stick` z `isHeavy: true` — nie tworzy `StuckArrow`).
 - Gotchas:
-  - **Patch przekazany (`updateProjectiles`):** w oryginale przy `stepDist < 0.0001` pętla pomijała dekrementację `p.life`; przekazana funkcja podmienia ten blok tak, by zmniejszała `p.life` i wyzwalała `explodeMagicBolt` / `explodeFrostOrb` / `plantSpear`.
   - Eksplozja odsuwana od ściany o `normal * 0.25`, punkt podniesienia włóczni o `normal * 0.75` na XZ; `plantSpear` zapisuje włócznię tylko dla żywego `spearman` bez włóczni.
-  - `envHit` wyklucza jedynie `state.colliderToUnit` (więc kolidery beczek łapią się jako `envHit`) i najpierw wywołuje `tryHitBarrelByHandle`; gdy `hitBarrel === true`: `thrown_spear` spada na `getHeight(hitX, hitZ) + 0.35` (żeby nie wisieć w powietrzu), `arrow` i `ballista_bolt` pomijają wbijanie/`arrow_stick`, a `magic_bolt`/`frost_orb` nadal odpalają eksplozję sferyczną + `tryHitBarrelsInSphere` (z LOS po patchu w `interactables.ts`; już bez ponownego detonowania zniszczonej beczki).
-  - Po wygaśnięciu `p.life <= 0` odpalają się jeszcze `magic_bolt`, `frost_orb` i `thrown_spear` (`arrow`/`ballista_bolt` po prostu znikają).
+  - `envHit` wyklucza jedynie `state.colliderToUnit` (więc kolidery beczek łapią się jako `envHit`) i najpierw wywołuje `tryHitBarrelByHandle`; gdy `hitBarrel === true`: `thrown_spear` spada na `getHeight(hitX, hitZ) + 0.35`, `arrow` i `ballista_bolt` pomijają wbijanie/`arrow_stick`, a `magic_bolt`/`frost_orb` nadal odpalają eksplozję sferyczną + `tryHitBarrelsInSphere`.
+  - Po wygaśnięciu `p.life <= 0` odpalają się jeszcze `magic_bolt`, `frost_orb` i `thrown_spear` (`arrow`/`ballista_bolt` znikają).
   - Nieblokujący drobiazg: `testProjectileHitUnit` przy idealnie pionowym locie (`xzLenSq <= 1e-8`) zostawia `t = 0`.
 
 ### AI
@@ -237,14 +236,14 @@ src/
 - Gotchas:
   - Nie używa `map.markers.marchToRed`/`marchToBlue` — trasy są zahardkodowane w `ai.ts`.
   - `state.flags.find(...)!` zakłada obecność obu flag CTF (tryb `king` wymaga odgałęzienia lub zaślepek).
-  - Boty nigdy nie skaczą (`jump: false`) ani nie używają drabin/katapult/balist.
+  - Boty nigdy nie skaczą (`jump: false`) ani nie korzystają z drabin/katapult/balist.
   - Na `citadel` raycast sprawdza dodatkowo niski poziom `LOW_WALL_OFFSET = -0.35`, a przy `stuckCount >= 2` przepina na najbliższą trasę (ucieczka `0.75 s` po `< 0.9 m` postępu w `0.7 s`).
   - Losowe użycie specjali sprawdzane jest co krok fizyki (`1/60 s`).
 
-### Maps (`src/maps/*`) — niezmieniane, czekają na osadzenie interactables
+### Maps (`src/maps/*`)
 #### `src/maps/types.ts`
 - Exports: `BoxBlock`, `CylinderBlock`, `TreeProp`, `BoulderProp`, `LadderDef`, `CatapultDef`, `BallistaDef`, `ExplosiveBarrelDef`, `TerrainBuffers`, `MapMarkers` (`blueKingSpawn`, `redKingSpawn`, `blueSpawns[]`, `redSpawns[]`, `goblinCampCenter`, `goblinCaptureRadius`, `kingDuelCenter`, `marchToRed[]`, `marchToBlue[]`, `playableBounds`), `SwampZone`, `WaterHazard`, `MapAtmosphere`, `MapData` (`id`, `seed`, `terrain`, `boxes`, `cylinders`, `trees`, `boulders`, `ladders?`, `catapults?`, `ballistas?`, `explosiveBarrels?`, `swamps?`, `waterHazard?`, `atmosphere?`, `markers`, `getHeight(x, z)`).
-- Kontrakt definicji interactables (do osadzania na mapach):
+- Kontrakt definicji interactables (osadzone w `data.ts` wszystkich 3 map):
   - `LadderDef`: `{ x, z, bottomY, topY, normalX, normalZ, halfWidth, reach?, exitForward? }` (`normalX/Z` wskazuje **od** ściany w stronę gracza).
   - `CatapultDef`: `{ team?, x, y, z, facingYaw (0 = -Z), landing: Vec3, arcHeight?, cooldown? }`.
   - `BallistaDef`: `{ team? (tylko kolor/sztandar; wejść może dowolna drużyna), x, y, z, baseYaw (0 = -Z), yawHalfArc?, reloadTime? }`.
@@ -283,9 +282,10 @@ src/
     - `finalizeMapVisual(group, tracker, onUpdate): MapVisual`.
     - `interface FlameOptions`, `BrazierOptions`, `PennantOptions`, `CampfireOptions`, `DaisOptions`, `CaptureRingBaseOptions`, `GoblinTentOptions`.
     - `createPropsKit(group, tracker, anim)` -> `{ unitBoxGeo, addFlame, addBrazier, addPennant, addCampfire, addCrate, addBarrel, buildKingDais, buildCaptureRingBase, buildGoblinTent }`.
-  - Gotchas: `buildInstanced` domyślnie ma `castShadow: false, receiveShadow: true` i zwraca `null` dla pustej listy `matrices`; `unitFlagGeo` jest przesunięta o `(+0.5, 0, 0)` (zawias na maszcie); geometrie pomocnicze w `createPropsKit` są współdzielone (1 alokacja na builder mapy), natomiast `buildGoblinTent` nadal tworzy osobne `THREE.Mesh`e per namiot (palisadę przekazuje przez callback `palisade.pushStake` do instancjonowania przez mapę). Przy osadzaniu beczek wybuchowych warto zrobić sanity-check, czy dekoracyjne `addBarrel` nie mylą się wizualnie z wybuchowymi.
+  - Gotchas: `buildInstanced` domyślnie ma `castShadow: false, receiveShadow: true` i zwraca `null` dla pustej listy `matrices`; `unitFlagGeo` jest przesunięta o `(+0.5, 0, 0)` (zawias na maszcie); `buildGoblinTent` tworzy osobne `THREE.Mesh`e per namiot (palisadę przekazuje przez callback `palisade.pushStake` do instancjonowania przez mapę).
 
 #### `src/maps/forestValley/` (MapId: `'courtyard'`, seed `20261225`, na `src/maps/shared/`)
+- Status: `data.ts` zaktualizowane o osadzone obiekty interaktywne (`ladders`, `catapults`, `ballistas`, `explosiveBarrels` — wklej plik przed ich modyfikacją).
 - Wymiary i granice:
   - Siatka terenu: `192 × 208` (`72 × 80` segmentów, UV `16 × 18`).
   - `playableBounds`: `x: -52..52`, `z: -68..68`.
@@ -306,13 +306,14 @@ src/
 - Eksporty:
   - `data.ts`: `FOREST_VALLEY_SEED`, `streamCenterZAt`, `getForestValleyHeight`, `CAMP_CORNERS`, `generateForestValleyMap`.
   - `textures.ts`: `makeGrassNoiseTexture` (seed `101`), `makeStoneTexture` (`202`), `makeCobbleTexture` (`303`), `makeWoodPlankTexture` (`404`), `makeCaptureRingTexture` (`505`).
-  - `visual.ts`: `buildForestValleyVisual(map): MapVisual` *(domyślne `createAnimRegistry()`; dachy przez `makeRoofTileTexture` wariant `'shingle'`; namioty przez `props.buildGoblinTent` z `guyStakes: true` i `palisade` -> instancjonowane `stakes`; instancjonuje `merlons`, `stakes`, sosny wnętrza [pień + 3 korony], świerki obrzeża [pień + 4 korony], kłody obrzeżne + mech, głazy, krzewy, paprocie [`buildFernGeometry`] i grzybki; `2` `PointLight`y ognisk `(-11.4, -11.4)` i `(11.4, 11.4)` o `intensity: 3.0, distance: 18`; woda strumienia statyczna)*.
+  - `visual.ts`: `buildForestValleyVisual(map): MapVisual` *(domyślne `createAnimRegistry()`; dachy `'shingle'`; instancjonuje `merlons`, `stakes`, sosny, świerki, kłody, głazy, krzewy, paprocie i grzybki; `2` `PointLight`y ognisk `(-11.4, -11.4)` i `(11.4, 11.4)`)*.
 - Gotchas:
   - Rozdzielenie pniaków w `visual.ts` (`t.canopyRadius <= 0.01`) działa spójnie z `data.ts`.
-  - Pniaki, powalone kłody (`buildFallenLog`), 20 obwodowych kamyków `capture_ring` oraz namioty to osobne `Mesh`/`Group` (nie `InstancedMesh`).
+  - Pniaki, powalone kłody, 20 obwodowych kamyków `capture_ring` oraz namioty to osobne `Mesh`/`Group` (nie `InstancedMesh`).
   - `watch_platform` brazier, 4 braziery przy bramach i płomienie mostu nie tworzą `PointLight`ów (`withLight: false`).
 
 #### `src/maps/blackmire/` (MapId: `'blackmire'`, seed `20261227`, na `src/maps/shared/`)
+- Status: `data.ts` zaktualizowane o osadzone obiekty interaktywne (`ladders`, `catapults`, `ballistas`, `explosiveBarrels` — wklej plik przed ich modyfikacją).
 - Wymiary, symetria i granice:
   - Siatka terenu: `172 × 180` (`88 × 92` segmentów, UV `18 × 19`).
   - Symetria obrotowa 180° po przekątnej: `BLUE_BASE (-20, 48)`, `RED_BASE (20, -48)` (`BASE_DIST = 52 m` do środka).
@@ -341,13 +342,13 @@ src/
 - Eksporty:
   - `data.ts`: `BLACKMIRE_SEED`, `TENT_DECK_Y`, `CAMP_FLOOR_Y`, `FORT_HEIGHT`, `ElevatedLink`, `IslandDef`, `SHRINE_ISLETS`, `BLUFF_ISLANDS`, `CAMP_TENTS`, `ENTRY_GATES`, `BOARDWALK_LINKS`, `BLACKMIRE_WATER`, `BLACKMIRE_SWAMPS`, `BLACKMIRE_ATMOSPHERE`, `getBlackmireHeight`, `generateBlackmireMap`.
   - `textures.ts`: `makeMarshGroundTexture`, `makeMossStoneTexture`, `makeWeatheredPlankTexture`, `makeFabricTexture`, `makeWaterRippleTexture` (`repeat 10×10`), `makeRoofSlateTexture` (`repeat 2×2`), `makeSwampRingTexture`.
-  - `visual.ts`: `buildBlackmireVisual(map): MapVisual` *(używa `shared/visualKit` + `finalizeMapVisual`, z poprawnym `dispose()` `InstancedMesh`; animuje scroll wody i jej przezroczystość, pulsowanie obwódki `capture_ring`, płomienie, flagi, 2 `PointLight` ognisk, bąbelki błota, do `140` zarodników i `28` świetlików przy obozie)*.
+  - `visual.ts`: `buildBlackmireVisual(map): MapVisual` *(używa `shared/visualKit` + `finalizeMapVisual`, animuje wodę, obwódkę `capture_ring`, płomienie, flagi, 2 `PointLight` ognisk, bąbelki błota, do `140` zarodników i `28` świetlików)*.
 - Gotchas:
-  - Lokalna kopia `segmentDistAndT` w `blackmire/data.ts` (wg poprzedniego stanu) to kandydat do deduplikacji z `shared/math.ts`.
+  - Lokalna kopia `segmentDistAndT` w `blackmire/data.ts` to kandydat do deduplikacji z `shared/math.ts`.
   - `buildSwampGoblinTent` generuje 28 osobnych `THREE.Mesh` na namiot (112 draw calli na 4 namioty), a 20 obwodowych kamyków `capture_ring` oraz krawężniki kładek to osobne `Mesh`e.
-  - Przy osadzaniu katapult/balist uwzględnić `BLUFF_ISLANDS` (`h: 2.15–2.35`, blokują LOS) i nie lądować na `CAMP_TENTS` / palisadach.
 
 #### `src/maps/citadel/` (MapId: `'citadel'`, seed `20261226`, na `src/maps/shared/`)
+- Status: `data.ts` zaktualizowane o osadzone obiekty interaktywne (`ladders`, `catapults`, `ballistas`, `explosiveBarrels` — wklej plik przed ich modyfikacją).
 - Wymiary i granice:
   - Siatka terenu: `192 × 208` (`96 × 104` segmentów, UV `18 × 20`).
   - `playableBounds`: `x: -52..52`, `z: -68..68`.
@@ -375,24 +376,24 @@ src/
   - `addGrandStaircase` tworzy `14` osobnych `tread` i `14` `nosing` na każde z `8` schodów = `224` osobne `Mesh`e.
 
 ### Rendering & Audio (`src/render.ts`, `src/render/*`, `src/audio.ts`)
-#### `src/render.ts` [zweryfikowano + patch `projectToScreen` przekazany]
+#### `src/render.ts`
 - Role: scena Three.js, oświetlenie, WebGLRenderer, presety jakości/DPR, `webglcontextlost`, kamera menu/gry (w tym balista i katapulta), screen-space markery, pady baz CTF i dystrybucja `FeedbackEvent`.
 - Exports: `interface RendererOptions { onContextLost?; onContextRestored? }`, `interface GameRenderer { getCameraPose; setMap(map); unlockAudio; setAdMuted; setBackgroundMuted; isContextLost; getRenderInfo(): { calls, triangles }; sync(state, yaw, pitch, getCamDist, isMenu, menuTime); getScreenMarkers(state): FlagMarker[]; draw }`, `createRenderer(map, options?): GameRenderer`.
 - Stałe lokalne: `BALLISTA_CAM_BACK = 0.28`, `BALLISTA_CAM_UP = 0.62`, `BALLISTA_FOV = BASE_FOV - 9`, `CATAPULT_FOV = DASH_FOV + 4.5`, `BARREL_SHAKE_RANGE = 26`.
 - Presety `resolveQualityPreset` (subskrybuje `subscribeSave` i `onTouchModeChange`): `low` (`dprCap 1.0/1.15`, bez cieni, `shadowMapSize 512`), `medium` (`1.25/1.5`, cienie `512/1024`), `high` (`1.5/2.0`, cienie `1024/2048`); przełącza `html.gfx-low`.
 - Kamera & FOV:
-  - Na baliście (`!isMenu && p.alive && p.occupiedBallistaId !== null`) kamera czyta bezpośrednio `BallistaState.yaw`/`pitch` (teraz spójnie ze sterowaniem w `main.ts`), cofa się o `getCamDist(target, backDir, BALLISTA_CAM_BACK)` na wysokości `b.y + BALLISTA_MUZZLE_HEIGHT + BALLISTA_CAM_UP`, patrzy `20 m` przed lufę i ustawia `BALLISTA_FOV`.
+  - Na baliście (`!isMenu && p.alive && p.occupiedBallistaId !== null`) kamera czyta bezpośrednio `BallistaState.yaw`/`pitch`, cofa się o `getCamDist(target, backDir, BALLISTA_CAM_BACK)` na wysokości `b.y + BALLISTA_MUZZLE_HEIGHT + BALLISTA_CAM_UP`, patrzy `20 m` przed lufę i ustawia `BALLISTA_FOV`.
   - Lot z katapulty (`launchTimer > 0 && launchAirControl >= CATAPULT_AIR_CONTROL_SPEED - 0.1`) przełącza na `CATAPULT_FOV`; `dashTimer > 0` lub inny `launchTimer > 0` na `DASH_FOV`. Lerp FOV: `14` podczas `dashTimer > 0`, inaczej `11` (próg `> 0.02`).
   - Menu: orbita `angle = 0.55 + menuTime * 0.12`, `radius = 66`, `y = 30`, `lookAt(0, 1.5, 0)`. `shadowBound = 84`, `camera.near/far = 0.1/260`, `sun.shadow.camera.near/far = 1/220`, `bias = -0.0005`, `normalBias = 0.04`.
   - Shake kamery (`shakeTrauma` w `[0, 1]`, zanik `renderDt * 3.0`, offset `s^2 * (0.42 right, 0.34 up)`).
-- `FeedbackEvent`: zawsze przekazuje do `audio.playEvent(...)`. Wizualnie (cząsteczki / ringi / overlay / shake) obsługuje: `dash_start` (shake `0.24`), `catapult_launch` (18 cząsteczek, ring `3.4` / `0.42`, shake `0.48`), `ballista_fire` (12 cząsteczek, shake `0.44`), `barrel_explode` (34 ognia + 14 dymu, ring `BARREL_BLAST_RADIUS * 1.1` / `0.46 s`, shake do `BARREL_SHAKE_RANGE = 26`: `0.2 + falloff^2 * 0.78`), `hit`, `guard_break`, `kill`, `magic_blast`, `frost_blast`, `arrow_stick`, `spear_stick`, `jump`, `land`, `flag_score`. Pozostałe (`swing`, `spear_throw`, `spear_pickup`, `shoot_arrow`, `cast_bolt`, `cast_frost`, `ballista_enter`, `ballista_exit`, `flag_pickup`, `flag_drop`, `flag_return`, `match_end`) idą wyłącznie do audio; brak obsługi `volley_start` (`default: break`).
+- `FeedbackEvent`: zawsze przekazuje do `audio.playEvent(...)`. Wizualnie (cząsteczki / ringi / overlay / shake) obsługuje: `dash_start` (shake `0.24`), `catapult_launch` (18 cząsteczek, ring `3.4` / `0.42`, shake `0.48`), `ballista_fire` (12 cząsteczek, shake `0.44`), `barrel_explode` (34 ognia + 14 dymu, ring `BARREL_BLAST_RADIUS * 1.1` / `0.46 s`, shake do `BARREL_SHAKE_RANGE = 26`: `0.2 + falloff^2 * 0.78`), `hit`, `guard_break`, `kill`, `magic_blast`, `frost_blast`, `arrow_stick`, `spear_stick`, `jump`, `land`, `flag_score`. Pozostałe idą wyłącznie do audio; brak obsługi `volley_start` (`default: break`).
 - Gotchas:
   - Dopina `renderer.domElement` prosto do `document.body`; `antialias` ustalane raz przy starcie (`!isTouchDevice() && quality !== 'low'`).
   - Domyślna atmosfera (`!m.atmosphere`): tło `#9ec4e6`, mgła `#b7d2e8` (`68..205`), hemi `#e9f4ff` / `#4b6136` (`0.88`), słońce `#fff2d1` (`1.45`, `(42, 68, 28)`).
-  - `orientationchange` powtarza `applyViewportSize()` po `120 ms`. W razie bezpośredniego wywołania `sync()` podczas `contextLost` przesuwa `lastFeedbackId`, pomija `handleFeedbackEvent` i natychmiast wraca (kamera/entities/particles/overlay nie biegną); w normalnej pętli `main.ts` w ogóle nie woła `sync()` ani `draw()` przy utracie kontekstu. `onContextRestored` odświeża viewport i `sun.shadow.needsUpdate`.
+  - `orientationchange` powtarza `applyViewportSize()` po `120 ms`. `onContextRestored` odświeża viewport i `sun.shadow.needsUpdate`.
   - `rebuildBasePads()` rysuje koła/ringi CTF (`CTF_SCORE_RADIUS`) w `blueKingSpawn`/`redKingSpawn` (`getHeight + 0.3`).
   - `getScreenMarkers` ukrywa marker po końcu meczu, gdy niebieska flaga jest `'home'` lub niesiona przez gracza; `base` pokazuje się tylko gdy gracz niesie czerwoną flagę w fazie `'playing'` (`SCORE ${dist}m`); clamp do safe-area.
-  - **Patch przekazany (`projectToScreen`):** w oryginale `_camSpace.z` bliskie `0` mogło dać `Infinity`/`NaN` z `project(camera)`; przekazana funkcja rzutuje bezpośrednio z `_camSpace` dla `_camSpace.z > -0.05` i sprawdza `Number.isFinite`.
+  - `projectToScreen` rzutuje z `_camSpace` z zabezpieczeniem `_camSpace.z > -0.05` i `Number.isFinite`.
   - `setMap()` wychodzi wcześnie tylko przy `nextMap.id === activeMap.id && nextMap === activeMap`; robi `mapVisual.dispose()`, `rebuildBasePads()`, `particles.setMap()`, `entities.setMap()`, `overlay.resetTransient()` i zeruje `lastFeedbackId = 0`.
 
 #### `src/render/overlay.ts`
@@ -405,23 +406,22 @@ src/
 - Exports: `interface ParticleSystem { spawnParticles(x, y, z, count, palette, speedMin, speedMax, grav, lifeMin, lifeMax, sizeMin, sizeMax, upBias?); spawnRing(x, z, colorHex, maxScale, duration); setMap(map); update(renderDt) }`, `createParticleSystem(scene, map, shockRingGeo): ParticleSystem`.
 - Gotchas: pula cykliczna `MAX_PARTICLES = 180`, domyślny `upBias = 2.0`; odbicie od `getHeight + 0.06` (`vy *= -0.32`, `vx/vz *= 0.65`); `spawnRing` alokuje `MeshBasicMaterial` + `Mesh` i robi `mat.dispose()` po wygaśnięciu; `setMap()` nie usuwa aktywnych cząsteczek ani pierścieni.
 
-#### `src/render/entities.ts` *(skrócony opis — zweryfikowany + patch pliku przekazany)*
+#### `src/render/entities.ts`
 - Role: zarządzanie meshami 3D jednostek, pasków HP/guard, flag, pocisków, wbitych strzał, upuszczonych włóczni, efektów obszarowych oraz interactables (drabiny, katapulty, balisty, beczki).
 - Exports: `interface EntityVisuals { setMap(map); syncAll(state, camera, isMenu, waveTime, renderDt?); dispose() }`, `createEntityVisuals(scene, map, shockRingGeo, blastSphereGeo): EntityVisuals`.
 - Stałe lokalne: `FAR_ANIM_DIST_SQ = 38 * 38`, `BALLISTA_ARM_LEN = 0.96`, `BALLISTA_ARM_PIVOT_X = 0.42`, `BALLISTA_ARM_PIVOT_Z = -0.78`, `BALLISTA_ARM_PIVOT_Y = 0.02`.
 - Obiekty & interactables:
   - Jednostki: `buildCharacterRig` (przebudowa przy zmianie `u.role` + `resetCharacterAnimState`), paski HP (`#4ade80`/`#ff4f4f`) i guard (`#93c5fd`, przy bloku lub ubytku).
   - Pociski/leżące: `arrow` (ze smugą), `ballista_bolt` (ciężki bełt + smuga `bBoltTrailMat`), `magic_bolt` (kula `0.24`), `frost_orb` (obrotowy rdzeń/skorupa/odłamki), `thrown_spear`, `droppedSpear` (z ringiem na `getHeight(pickupX, pickupZ) + 0.08`), `stuckArrow` (kurczy się przy `life < 0.45`).
-  - Drabiny (`ladderMeshes`): drewniane szczeble (`rungStep = 0.42`) + górne haki po stronie `-Z` (chwytają mur), obrót `atan2(normalX, normalZ)` (szczeble wychodzą po stronie `+normal` w stronę gracza).
-  - Katapulty (`catapultVisuals`): rama na 4 kołach + animowane ramię bijące w lokalne `-Z` (`armAnimTimer` wg `CATAPULT_ARM_ANIM_DURATION`, naciąg `-1.92 -> -0.16` na cooldownie), świecące gniazdo (tylko gdy gotowa) i `readyRing` (pulsuje `0.42 + sin(waveTime * 3.8 + c.id) * 0.14`, `#64748b` na cooldownie).
-  - Balisty (`ballistaVisuals`): trójnóg + `yawGroup` (`yaw - baseYaw`) + `pitchGroup` (`BALLISTA_MUZZLE_HEIGHT`, lufa w lokalne `-Z`, dodatni `pitchGroup.rotation.x` unosi ją w `+Y`), dynamiczne ramiona/cięciwa (`updateBallistaStrings`), `loadedBolt` widoczny dla `reloadProgress > 0.32`, `readyRing` ukryty w menu lub gdy zajęta.
-  - Beczki (`barrelVisuals`): czerwony korpus (`#b91c1c`) + żółty pas (`#f59e0b`) + pulsujący lont (`waveTime * 19`), wymiary z `BARREL_RADIUS` / `BARREL_HEIGHT`; po zniszczeniu ślad spalenizny (`scorch`, `radius * 1.45`) i `respawnRing` w ostatnich `3.0 s` respawnu.
-  - Efekty (`state.effects`): `magic_blast`, `frost_blast` (ring + kopuła), `barrel_blast` (ease-out cubic `1 - (1-t)^3`: kopuła `#f97316`, rdzeń `#fef08a` `r * 0.62` `toneMapped: false`, ring `#fb923c` `r * 1.12`).
+  - Drabiny (`ladderMeshes`): drewniane szczeble (`rungStep = 0.42`) + górne haki po stronie `-Z` (chwytają mur), obrót `atan2(normalX, normalZ)`.
+  - Katapulty (`catapultVisuals`): rama na 4 kołach + animowane ramię bijące w lokalne `-Z` (`armAnimTimer` wg `CATAPULT_ARM_ANIM_DURATION`, naciąg `-1.92 -> -0.16` na cooldownie), świecące gniazdo (gdy gotowa) i `readyRing`.
+  - Balisty (`ballistaVisuals`): trójnóg + `yawGroup` (`yaw - baseYaw`) + `pitchGroup` (`BALLISTA_MUZZLE_HEIGHT`, lufa w lokalne `-Z`), dynamiczne ramiona/cięciwa (`updateBallistaStrings`), `loadedBolt` widoczny dla `reloadProgress > 0.32`, `readyRing` ukryty w menu lub gdy zajęta.
+  - Beczki (`barrelVisuals`): czerwony korpus (`#b91c1c`) + żółty pas (`#f59e0b`) + pulsujący lont; po zniszczeniu ślad spalenizny (`scorch`) i `respawnRing` w ostatnich `3.0 s` respawnu.
+  - Efekty (`state.effects`): `magic_blast`, `frost_blast` (ring + kopuła), `barrel_blast` (ease-out cubic: kopuła `#f97316`, rdzeń `#fef08a`, ring `#fb923c`).
 - Gotchas:
-  - **Patch przekazany (pełny plik `entities.ts`):** przenosi 9 `Set<number>` poza `syncAll()` i dodaje `clearDynamicVisuals()` wywoływane w `setMap()` oraz `dispose()` (usuwa zależność od rosnących ID przy zmianie mapy i zdejmuje alokacje na klatkę).
-  - Drobiazg kosmetyczny: kolor brzechw załadowanego bełtu na baliście bierze `b.team`, a wystrzelonego pocisku `proj.team` (jeśli wróg przejmie balistę, kolor zmienia się po strzale).
+  - Używa reużywanych `Set<number>` i `clearDynamicVisuals()` w `setMap()` oraz `dispose()`.
+  - Kolor brzechw załadowanego bełtu na baliście bierze `b.team`, a wystrzelonego pocisku `proj.team`.
   - Kolor materiału `hpBarFill` (`hpFillBlueMat`/`hpFillRedMat`) ustalany jest jednorazowo w `createUnitVisual`.
-  - `dispose()` zwalnia geometrie, współdzielone assety postaci oraz per-obiektowe materiały (`readyRingMat`, `respawnRingMat`, materiały efektów, `beaconMat`).
 
 #### `src/render/characterModels.ts` *(tylko eksporty)*
 - Exports: `interface SharedCharacterAssets`, `interface CharacterRig`, `createSharedCharacterAssets()`, `disposeSharedCharacterAssets(shared)`, `buildSpearMesh(shared, team)`, `buildCharacterRig(...)`, `disposeCharacterRig(rig)`.
@@ -429,7 +429,7 @@ src/
 #### `src/render/characterAnim.ts` *(tylko eksporty)*
 - Exports: `interface CharacterAnimState`, `createCharacterAnimState(u)`, `resetCharacterAnimState(anim, u)`, `updateCharacterAnimation(...)`.
 
-#### `src/audio.ts` *(skrócony opis — zweryfikowany pod interactables; nieczytany ponownie)*
+#### `src/audio.ts`
 - Role: proceduralny silnik Web Audio (SFX przestrzenne + muzyka w D-doryckiej na Karplus-Strong), tłumiki/pauza tła i reklam, zapis ustawień oraz dynamiczny przycisk `#mute-btn`.
 - Exports: `interface AudioSystem { playEvent(ev, lx, ly, lz); unlock(); isMuted(); setMuted(m); isSfxMuted(); setSfxMuted(m); getVolume(); setVolume(v); getSfxVolume(); setSfxVolume(v); isMusicMuted(); setMusicMuted(m); getMusicVolume(); setMusicVolume(v); setAdMuted(m); setBackgroundMuted(m) }`, `createAudioSystem(): AudioSystem`.
 - Stałe: `MAX_HEAR_DIST = 36`, `BARREL_MAX_HEAR_DIST = 58`, `FULL_VOL_DIST = 3.5`, `MASTER_VOLUME = 0.72`, `MUSIC_BUS_SCALE = 0.6`, `SNARE_VOL = 1.5`, `DEFAULT_VOL = 0.7`, `STEP_SEC = 0.32`, `BARS_IN_LOOP = 22`.
@@ -438,9 +438,9 @@ src/
 - Zdarzenia: pełna obsługa interactables (`catapult_launch`, `ballista_enter`, `ballista_exit`, `ballista_fire`, `barrel_explode` z wagą tłumienia `1.0` zamiast `0.82`) oraz pozostałych zdarzeń poza **`volley_start`** (brak `case`). Bez tłumienia i throttlingu: `flag_score`, `flag_pickup`, `flag_drop`, `flag_return`, `match_end` oraz zdarzenia z `attackerIsPlayer || targetIsPlayer`.
 - UI & cykl życia: tworzy `#mute-btn.mute-btn` w `document.body` (`SFX ON · M` / `SFX OFF · M`), podpina `KeyM` (SFX) i `KeyN` (muzyka), subskrybuje `subscribeSave`, reaguje na `visibilitychange`/`pagehide`/`pageshow`, `adMuted` i `bgMuted`; lazy init na `pointerdown`/`touchend`/`click` (oraz `keydown` gdy nie wymuszono ciszy).
 - Gotchas:
-  - W `playNoiseAt`, `playTagelharpaBow` i `playWarhorn` brakuje `setValueAtTime(..., t0)` przed `exponentialRampToValueAtTime` filtrów — przy dźwiękach planowanych w przyszłość (`tickMusic` do `0.22 s`, `roll` werbla) rampa rusza od `ctx.currentTime`.
+  - W `playNoiseAt`, `playTagelharpaBow` i `playWarhorn` brakuje `setValueAtTime(..., t0)` przed `exponentialRampToValueAtTime` filtrów.
   - `#mute-btn` wizualnie odzwierciedla tylko stan SFX (nie muzyki — tylko `title` wspomina `Muzyka (N)`).
-  - `DEFAULT_VOL = 0.7` (przy odmutowaniu z `volume <= 0.001` wraca do `0.7`), podczas gdy domyślne `volume` w `saveService.ts` to `1.0` (`musicVolume` to `0.7`).
+  - `DEFAULT_VOL = 0.7`, podczas gdy domyślne `volume` w `saveService.ts` to `1.0` (`musicVolume` to `0.7`).
   - `makeNoiseBuffer` normalizuje szum `pink` i `brown` do `0.85`, ale zostawia `white` bez normalizacji.
 
 ### UI, Input & Mobile
@@ -449,29 +449,29 @@ src/
 - Exports: `interface MainMenu { show; hide; isVisible; getConfig; selectUnlockedRole(role); selectUnlockedMap(mapId) }`, `createMenu(callbacks: { onConfigChange, onPlay, onOpenSettings, onOpenCredits, onRequestUnlock, isModalOpen? }): MainMenu`.
 - Gotchas: `show()`/`hide()` ustawiają inline `rootEl.style.display = 'flex' | 'none'`; bez `showSoonModes` ukrywa opcje `unavailable` i sekcję `Mode` przy `<= 1` trybie; `Enter` startuje mecz bez modala i fokusu na `<button>`; subskrybuje `subscribeSave()`.
 
-#### `src/hud.ts` [zweryfikowano]
+#### `src/hud.ts`
 - Role: HUD w meczu, podpowiedź interakcji (`#interact-prompt` / `#btn-interact`), baner zdarzeń (`1.6 s`), `kill-toast` (`2.0 s`), scoreboard, panele pauzy/respawnu/końca meczu (z nagrodą i ×2 ad) oraz przyciski dotykowe.
 - Exports: `interface Hud { update(state, inMenu, isPaused, scoreboardOpen, markers, now); setMatchReward(reward, opts?); reset() }`, `createHud(callbacks: { onRestart; onResume; onReturnToMenu; onOpenSettings; onSelectRespawnRole(role); onRespawn; onClaimDoubleGold }): Hud`.
 - Gotchas:
   - Co klatkę przełącza klasy `body`: `in-menu`, `is-paused`, `is-ended`, `is-respawning`, `is-playing`, `on-ballista` (`showMobileControls && p.occupiedBallistaId !== null`), `scoreboard-open`.
-  - Reszta HUD-u ma throttle `65 ms` (omijany przy otwarciu scoreboardu, zmianie `role`, `alive`, `pendingRole`, `interactKey` — w tym `touch` — lub `now === 0`).
-  - `syncInteractUI(prompt, touch)`: desktop renderuje `#interact-prompt` (`inline-flex`, `<kbd>${prompt.key}</kbd><span>${prompt.label}</span>`, `.is-blocked`); touch renderuje `#btn-interact` / `#btn-interact-text` (`flex`, `.is-blocked`, `.is-exit` dla `ballista_exit`, etykiety: `'USE'`, `'EXIT'`, dla zablokowanej katapulty regex `/(\d+s)/` lub `'FLAG'`, inaczej `'LAUNCH'`).
-  - Prefiks klawisza specjala pokazuje aktualne `Q · ` (`touch ? '' : 'Q · '`); dla `spearman` bez włóczni wyświetla `SPEAR ${t}s` / `THROWN` (mobile: `${t}s` / `OUT`).
+  - Reszta HUD-u ma throttle `65 ms` (omijany przy otwarciu scoreboardu, zmianie `role`, `alive`, `pendingRole`, `interactKey` lub `now === 0`).
+  - `syncInteractUI(prompt, touch)`: desktop renderuje `#interact-prompt` (`inline-flex`, `<kbd>${prompt.key}</kbd><span>${prompt.label}</span>`, `.is-blocked`); touch renderuje `#btn-interact` / `#btn-interact-text` (`flex`, `.is-blocked`, `.is-exit` dla `ballista_exit`).
+  - Prefiks klawisza specjala pokazuje `Q · ` (`touch ? '' : 'Q · '`); dla `spearman` bez włóczni wyświetla `SPEAR ${t}s` / `THROWN` (mobile: `${t}s` / `OUT`).
   - `#hint` jest ukrywany w trybie dotykowym lub po śmierci (`touch || !p.alive`). Status badge ma priorytet `frozen > stunned > chilled`.
   - `#carrier-badge` sprawdza sztywno `f.team === 'red'`, a `#match-end-title` zakłada `won = state.winner === 'blue'`.
   - `#respawn-roles` tworzy raz przyciski `.respawn-role-btn` (klawisze `1..4`, `.is-locked`, `.selected`, synchronizacja przez `subscribeSave()`). Przycisk `respawnBtn` ma etykietę `touch ? 'Respawn' : 'Respawn (Space)'`.
   - Tabela wyników sortuje po `flags > kills > assists > -deaths`.
   - `matchEndDoubleBtn` widoczny tylko gdy `!rewardDoubled && isRewardedAdAvailable()`. `reset()` i tryb `inMenu` czyszczą `lastInteractKey = ''` i UI interakcji; `reset()` zdejmuje też `body.on-ballista` i ustawia `#btn-special-text` na `'DASH'`.
 
-#### `src/input.ts` [zweryfikowano]
+#### `src/input.ts`
 - Role: zunifikowane wejście desktop (klawiatura + pointer lock) i dotyk (pływający joystick, strefa kamery, przyciski akcji z aim-drag oraz przycisk interakcji).
 - Exports: `interface InputController { yaw; pitch; moveX(); moveZ(); jump(); isAttacking(); isBlocking(); isSpecialPressed(); isInteractPressed(); isScoreboardOpen(); consumeActionBuffers(); updateCameraKeys(dt); clearActiveInputs(); resetView() }`, `createInput(callbacks: { isMenu; canPlay; isRespawning; canRespawnNow; isModalOpen; isEnded; onTogglePause; onSelectRespawnRole; onRespawn; onRestart }): InputController`.
 - Stałe: `JOYSTICK_MAX_RADIUS = 48`, `JOYSTICK_DEADZONE = 0.14`, `BASE_MOUSE_LOOK_SENS = 0.0025`, `TOUCH_LOOK_SENS = 0.0052`, `TOUCH_LOOK_MAX_DELTA = 80`, `BUTTON_AIM_DRAG_THRESHOLD = 6`.
 - Bindings: `WASD`/joystick, `Arrow*`, mysz/look-zone (akceleracja dotyku, `dy * 0.85`), `Space` (jump), `LMB`/`F`/`J` (attack), `RMB`/`Shift`/`K` (block), `Q` (special), `E` / `#btn-interact` (interact — impuls jednoklatkowy `interactBuffer`, bez `allowAimDrag`), `Tab`/toggle (scoreboard), `P`/`Escape` (pauza), `R` (restart na `isEnded`), na respawnie `1..4` i `Space`/`Enter`; `#btn-attack` i `#btn-block` mają `allowAimDrag`.
 - Gotchas:
-  - `KeyE` zostało przeniesione ze `special` na `interactBuffer` (`!e.repeat`); `special` obsługuje już wyłącznie `KeyQ` i `#btn-special`.
-  - `input.pitch` rośnie przy ruchu w dół (`ArrowDown` / dodatnie `dy`), a maleje przy ruchu w górę (`PITCH_MIN = -0.35`, `PITCH_MAX = 1.1`) — znak odwrotny względem `BallistaState.pitch` (uwzględnione w `main.ts`).
-  - Subskrybuje `subscribeSave()` (czułości); `keydown` respektuje `e.defaultPrevented` i pola formularzy; blokuje `contextmenu`; pierwszy `LMB` bez locka tylko prosi o lock; `resetView()` ustawia `yaw = 0`, `pitch = 0.25`; `Digit1..4` nie sprawdzają odblokowania (robi to `main.ts`); `pointerlockchange` czyści `mouseAttack`, `mouseBlock`, `attackBuffer`, `specialBuffer` i `interactBuffer` (nie czyści `keys`/`jumpBuffer`; `keydown` dopisuje też `KeyE` do `keys`, co nie wpływa na `isInteractPressed()`).
+  - `KeyE` jest podpięte pod `interactBuffer` (`!e.repeat`); `special` obsługuje wyłącznie `KeyQ` i `#btn-special`.
+  - `input.pitch` rośnie przy ruchu w dół (`ArrowDown` / dodatnie `dy`), a maleje przy ruchu w górę (`PITCH_MIN = -0.35`, `PITCH_MAX = 1.1`) — znak odwrotny względem `BallistaState.pitch`.
+  - Subskrybuje `subscribeSave()` (czułości); `keydown` respektuje `e.defaultPrevented` i pola formularzy; blokuje `contextmenu`; pierwszy `LMB` bez locka tylko prosi o lock; `resetView()` ustawia `yaw = 0`, `pitch = 0.25`; `Digit1..4` nie sprawdzają odblokowania (robi to `main.ts`); `pointerlockchange` czyści `mouseAttack`, `mouseBlock`, `attackBuffer`, `specialBuffer` i `interactBuffer`.
 
 #### `src/mobile.ts`
 - Role: detekcja trybu dotykowego (`html.is-touch`), orientacji portretowej, safe-area (`--sat/--sar/--sab/--sal`), domyślnych profili jakości i Fullscreen/Orientation Lock API.
@@ -483,11 +483,11 @@ src/
 - Exports: `UnlockRequest`, `ModalsController { openSettings; openCredits; openUnlock(req); closeAll; isOpen() }`, `createModals(callbacks: { onUnlocked?; onSaveReset? }): ModalsController`.
 - Gotchas: ustawia `body.modal-open`; `Escape` wywołuje `preventDefault()` + `stopPropagation()`; `closeAll()` blokowane przy `adBusy || isAdInProgress()`; reset ma klasę `.is-armed` i timeout `4000 ms`; ukryty dev cheat: **7 kliknięć w `#credits-version`** (reset po `1500 ms`) wywołuje `addGold(10000)`. Przy głośności `<= 0.001` mute toggle przywraca `0.7` (dla SFX wymaga też `s.muted`).
 
-#### `src/onboarding.ts` *(niezmieniany podczas prac nad interactables)*
+#### `src/onboarding.ts`
 - Role: jednoliniowy pasek podpowiedzi na dole nad paskiem HP (3 kroki: `goal` 8 s -> `move` 8 s -> `combat` 10 s, bez ucinania po pierwszym ruchu) + tip po śmierci (`death` 8 s u góry nad `#respawn-panel`).
 - Exports: `interface OnboardingController { onMatchStart; onPlayerDeath; onReturnToMenu; update(dt, ctx: { active, movedOrActed }); reset }`, `createOnboardingController(): OnboardingController`.
 - Dynamic DOM & classes: `#onboarding-tip` (`-icon`, `-text`, `-counter`, `-next`, `-close`, `-progress`); klasy `body.ob-step-goal`, `ob-step-move`, `ob-step-combat`, `ob-step-death`.
-- Gotchas: `firstMatchSession` pozwala pokazać tip po śmierci po ukończeniu kroków 1–3; `skipAll()` (`×`) oznacza `onboardingSeen` i wyłącza też tip po śmierci. Przy testach warto sprawdzić, czy teksty podpowiedzi nie wspominają jeszcze starego `E` zamiast `Q`.
+- Gotchas: `firstMatchSession` pozwala pokazać tip po śmierci po ukończeniu kroków 1–3; `skipAll()` (`×`) oznacza `onboardingSeen` i wyłącza też tip po śmierci.
 
 ### Meta, Platform & Tools
 #### `src/saveService.ts`
@@ -523,38 +523,33 @@ src/
 - Mobile controls: `#mobile-controls` (`#touch-move-zone` > `#joystick-base` > `#joystick-thumb`, `#touch-look-zone`, `#touch-top-left`: `#btn-pause-touch`, `#btn-scores-touch`, `#touch-actions`: `#btn-interact` + `#btn-interact-text` `USE` [`.is-blocked`, `.is-exit`], `#btn-special` + `#btn-special-text` `DASH`, `#btn-jump`, `#btn-block`, `#btn-attack`).
 - Overlays & modals: `#respawn-panel` (`#respawn-timer-text`, `#respawn-roles`, `#respawn-btn`), `#pause-menu` (`#resume-btn`, `#pause-settings-btn`, `#pause-restart-btn`, `#pause-menu-btn`), `#match-end` (`#match-end-card`, `#match-end-title`, `#match-end-stats`, `#match-end-reward`, `#match-end-board`, `#match-end-actions`, `#end-menu-btn`, `#match-end-double-btn`, `#restart-btn`), `#settings-modal` (suwaki głośności dom. `value="70"`, czułość `min="0.4" max="2"`), `#credits-modal`, `#unlock-modal` (klasa `.modal-overlay`).
 - Dynamiczne elementy spoza `index.html`: `.mute-btn` (`audio.ts`), `fxLayer` bez ID (`overlay.ts`, inline `z-index: 15`), `#onboarding-tip` (`onboarding.ts`), `#perf-overlay` (`perfOverlay.ts`), `<canvas>` (`render.ts`).
-- `z-index` stack (rosnąco, stan przed dodaniem `#interact-prompt` / `#btn-interact`): `#crosshair` 6, `#markers-layer` 7, `#hint` 8, `#top-hud`/`#bottom-hud` 10, `#event-banner` 11, `#center-msg` 12, `#touch-move-zone`/`#touch-look-zone` & `fxLayer` 15, `#touch-actions` 18, `#respawn-panel` 22, `#scoreboard` 25, `#touch-top-left` 28, `#main-menu` 32, `#pause-menu` 35, `#match-end` 36, `.mute-btn` 40, `.onboarding-tip` 45, `.modal-overlay` 80, `#rotate-overlay` 100, `.perf-overlay` 180, `#webgl-lost-overlay` 210, `#loading-overlay` 220 *(dokładny `z-index` dla `#interact-prompt` i `#btn-interact` do potwierdzenia w `style.css`)*.
+- `z-index` stack (rosnąco): `#crosshair` 6, `#markers-layer` 7, `#hint` 8, `#top-hud`/`#bottom-hud` 10, `#event-banner` 11, `#center-msg` 12, `#touch-move-zone`/`#touch-look-zone` & `fxLayer` 15, `#touch-actions` 18, `#respawn-panel` 22, `#scoreboard` 25, `#touch-top-left` 28, `#main-menu` 32, `#pause-menu` 35, `#match-end` 36, `.mute-btn` 40, `.onboarding-tip` 45, `.modal-overlay` 80, `#rotate-overlay` 100, `.perf-overlay` 180, `#webgl-lost-overlay` 210, `#loading-overlay` 220.
 - Klasy stanu: `html.is-touch`, `html.gfx-low`, `body.in-menu`, `body.is-playing`, `body.is-paused`, `body.is-ended`, `body.is-respawning`, `body.on-ballista`, `body.scoreboard-open`, `body.modal-open`, `body.is-portrait-blocked`, `body.ob-step-goal`, `body.ob-step-move`, `body.ob-step-combat`, `body.ob-step-death`.
 - Responsive (`style.css`): `@media (max-height: 540px) and (orientation: landscape)` (3-kolumnowe menu z otwartym środkiem `1fr`), `@media (max-height: 300px) and (orientation: landscape)` (ukrywa `.team-slider`, ścieśnia menu i onboarding), wyłączenie `backdrop-filter` pod `html.is-touch` i `html.gfx-low`, safe-area `--sat`/`--sar`/`--sab`/`--sal`.
 
 ## 6. Known Cross-Module Flows & Extension Points
 - **Startup:** `index.html` -> `main.ts: start()` -> `notifyLoadingStart()` -> `generateMapData` -> `createSimulation` (Rapier init, `buildMapColliders`, `buildInteractables`) -> `createRenderer` (scena, audio, `mapVisual`, base pads, `overlay`, `particles`, `entities`) -> `onboarding`/`perfOverlay`/`modals`/`menu`/`input`/`hud` -> pierwszy `render.sync`/`draw`/`hud.update` -> `notifyLoadingFinished()` -> `overlay.remove()`.
 - **Frame loop (`main.ts`):** `menu` kręci kamerą; `playing` (bez pauzy/reklamy/utraty kontekstu) wykonuje `0..4` kroków `FIXED_STEP` (`updateCameraKeys` -> dla balisty delta `input.yaw`/`input.pitch`, inaczej `computePlayerAimDir` -> `stepSimulation` z `interact` -> gdy `!wasHitStop`: `consumeActionBuffers` + sync/clamp `input.yaw`/`pitch` balisty), sprawdza śmierć gracza (`onboarding.onPlayerDeath()`), koniec meczu (`computeMatchReward` -> `addGold` -> `recordMatchStats` -> `hud.setMatchReward` -> `notifyHappyTime`), potem `render.sync`/`draw`, `hud.update`, `perfOverlay.record`.
-- **Interactables (rdzeń, `sim/*`, UI, render i audio gotowe — mapy puste):**
-  - *Zweryfikowane pliki:* `src/maps/types.ts`, `src/types.ts`, `src/config.ts`, `src/sim/interactables.ts`, `src/sim/spawn.ts`, `src/sim/step.ts`, `src/sim/combat.ts`, `src/sim/projectiles.ts`, `src/input.ts`, `src/hud.ts`, `src/main.ts`, `src/render.ts`, `src/render/entities.ts`, `src/audio.ts`.
-  - *Patche wdrożone (potwierdzone):* `src/main.ts` (celowanie deltą na baliście + `!wasHitStop` dla buforów akcji), `src/sim/interactables.ts` (`hasLineOfSight` w `tryHitBarrelsInSphere`).
-  - *Patche przekazane jako pełne funkcje/plik (do wklejenia/potwierdzenia przez `tsc --noEmit`):* `src/render.ts` (`projectToScreen`), `src/render/entities.ts` (cały plik: `clearDynamicVisuals()` + 9 reużywanych `Set<number>`), `src/sim/projectiles.ts` (`updateProjectiles` dla `stepDist < 0.0001`).
-  - *Do potwierdzenia w CSS/HTML przy testach:* `z-index` oraz wygląd `#interact-prompt`, `#btn-interact` i `body.on-ballista` w `style.css` / `index.html`, plus ewentualne wzmianki o `E` zamiast `Q` w `onboarding.ts`.
-  - *Kolejny krok:* `tsc --noEmit` / build -> osadzanie `ladders`, `catapults`, `ballistas` i `explosiveBarrels` w `src/maps/forestValley/data.ts`, `src/maps/blackmire/data.ts`, `src/maps/citadel/data.ts`.
-  - *Zasady osadzania obiektów na mapach (wynikające z kodu):*
-    - **Balisty:** zostaw wolny prześwit za siedziskiem (`BALLISTA_SEAT_BACK = 1.15` + promień kapsuły `0.45`) w całym łuku `±yawHalfArc` — `setTranslation` nie sprawdza kolizji ze ścianą ani krawędzią.
-    - **Drabiny:** `normalX/Z` wskazuje **od** ściany w stronę gracza; górny teleport (`exitForward` w stronę `-normal`) musi wypadać na płaską powierzchnię bez parapetu.
-    - **Katapulty:** lot zawsze trafia w `landing` niezależnie od `facingYaw`, więc ustaw `facingYaw = Math.atan2(-(landing.x - x), -(landing.z - z))`.
-    - **Beczki:** sąsiednie beczki w promieniu `BARREL_BLAST_RADIUS = 5.4` kumulują płaskie obrażenia w łańcuchu i odrzucają sojuszników (w tym zrzucają ich z drabin/balist); nie stawiaj ich w wąskich gardłach spawnu (respawn włącza kolider w miejscu). Sprawdź wizualnie, czy dekoracyjne `addBarrel` z `visualKit.ts` nie mylą się z wybuchowymi.
-  - *Otwarte drobiazgi (nieblokujące):*
-    1. `src/audio.ts` (do sprawdzenia przy osobnym wklejeniu): brak `volley_start`, brak `setValueAtTime(..., t0)` przed rampami w `playNoiseAt`, `playTagelharpaBow` i `playWarhorn`.
-    2. `src/render.ts`: brak wizualnego efektu dla `volley_start`.
-    3. `src/render/entities.ts`: brzechwy `loadedBolt` biorą kolor z `b.team` zamiast `proj.team`.
-    4. `src/types.ts`: 2 nieaktualne komentarze przy `MatchConfig.playerRole` i `Command.interact`.
-    5. `src/config.ts`: stare stałe `BOT_RESPAWN_MIN` / `BOT_RESPAWN_MAX` (do sprawdzenia przed usunięciem).
-    6. `src/sim/interactables.ts`: opcjonalny spadek obrażeń beczki od odległości (`falloff` liczony już dla odrzutu).
-    7. `src/sim/combat.ts`: `computeCameraDistance` wyklucza wyłącznie `state.player.collider`.
-    8. `src/sim/projectiles.ts`: `testProjectileHitUnit` zostawia `t = 0` przy idealnie pionowym locie.
-- **Zmiana mapy:** `menu` -> `main.ts: syncMapForConfig` -> `generateMapData` -> `setSimulationMap` (`world.free()` + nowy świat/kolidery + `buildInteractables` + `applyMatchConfig`) -> `render.setMap` (`mapVisual.dispose()` -> `applyAtmosphere` -> `buildMapVisual` -> `rebuildBasePads` -> `particles.setMap` -> `entities.setMap` [po patchu czyści `clearDynamicVisuals()`] -> `overlay.resetTransient` -> `lastFeedbackId = 0`).
+- **Zmiana mapy:** `menu` -> `main.ts: syncMapForConfig` -> `generateMapData` -> `setSimulationMap` (`world.free()` + nowy świat/kolidery + `buildInteractables` + `applyMatchConfig`) -> `render.setMap` (`mapVisual.dispose()` -> `applyAtmosphere` -> `buildMapVisual` -> `rebuildBasePads` -> `particles.setMap` -> `entities.setMap` -> `overlay.resetTransient` -> `lastFeedbackId = 0`).
 - **Feedback bus:** `sim/*` -> `state.feedbackEvents` (cap `64`, globalny `nextFeedbackId` niezerowany przy `resetSimulation`, gdzie sama tablica jest czyszczona) -> `render.ts` (`lastFeedbackId` niezerowane przy `resetSimulation`, zerowane przy `setMap`) -> `audio.playEvent` + `particles` + `overlay` + shake. Nie resetuj `nextFeedbackId` bez wyzerowania `lastFeedbackId`.
 - **Śmierć i respawn:** `damageUnit` (`hp <= 0`) -> `releaseUnitInteractables`, wyłączenie `body`/`collider`, `removeOwnerSpears`, `dropCarriedFlags` -> `main.ts` czyści input, zdejmuje lock, `onboarding.onPlayerDeath()` -> wybór klasy `setUnitRespawnRole` -> po `respawnTimer <= 0` `triggerPlayerRespawn` -> `respawnUnit` (`releaseUnitInteractables`, `gravityScale = 1.0`). Boty odradzane falami w `step.ts`.
 - **Save pub/sub:** `saveService.ts: commit()` -> `menu`, `modals`, `input` (czułości), `render` (jakość + `html.gfx-low`), `hud` (przyciski respawnu).
+- **Interactables (stan bieżący — w pełni zintegrowane na wszystkich 3 mapach):**
+  - *Zasady przy przyszłych zmianach map:*
+    - **Balisty:** wolny prześwit za siedziskiem (`BALLISTA_SEAT_BACK = 1.15` + promień kapsuły `0.45`) w całym łuku `±yawHalfArc` (`setTranslation` nie sprawdza kolizji).
+    - **Drabiny:** `normalX/Z` wskazuje **od** ściany w stronę gracza; górny teleport (`exitForward` w stronę `-normal`) musi wypadać na płaską powierzchnię bez parapetu.
+    - **Katapulty:** lot zawsze trafia w `landing` niezależnie od `facingYaw` -> ustaw `facingYaw = Math.atan2(-(landing.x - x), -(landing.z - z))`.
+    - **Beczki:** sąsiednie beczki w promieniu `BARREL_BLAST_RADIUS = 5.4` kumulują obrażenia w łańcuchu i odrzucają obie drużyny; nie stawiać w wąskich gardłach spawnu.
 - **Punkty rozszerzenia — tryb `king` (`Protect the King`):** `MODE_OPTIONS` (`config.ts`), `MapMarkers` (`maps/types.ts`), `AI_BODYGUARD_TARGET_WEIGHT` (`config.ts`) i ograniczenie kąta balisty `yawHalfArc` już istnieją. Do rozbudowy: `sim/ctf.ts` (wydzielić timer/warunek zwycięstwa), `ai.ts` (`state.flags.find(...)!` i trasy), `render.ts` (`rebuildBasePads`, `getScreenMarkers`), `hud.ts` (`#carrier-badge`, `#match-end-title`), `economy.ts` (`won = winner === 'blue'`).
+- **Drobne długi techniczne (nieblokujące):**
+  1. `src/audio.ts`: brak `volley_start`, brak `setValueAtTime(..., t0)` przed rampami w `playNoiseAt`, `playTagelharpaBow` i `playWarhorn`.
+  2. `src/render.ts`: brak wizualnego efektu dla `volley_start`.
+  3. `src/render/entities.ts`: brzechwy `loadedBolt` biorą kolor z `b.team` zamiast `proj.team`.
+  4. `src/config.ts`: stare stałe `BOT_RESPAWN_MIN` / `BOT_RESPAWN_MAX`.
+  5. `src/sim/interactables.ts`: płaskie obrażenia beczki w całym promieniu (opcjonalnie dodać falloff od odległości).
+  6. `src/sim/combat.ts`: `computeCameraDistance` wyklucza wyłącznie `state.player.collider`.
+  7. `src/sim/projectiles.ts`: `testProjectileHitUnit` zostawia `t = 0` przy idealnie pionowym locie.
+  8. `src/maps/blackmire/data.ts`: lokalna kopia `segmentDistAndT` do ew. deduplikacji z `shared/math.ts`.
 
 ## 7. Intentionally Summarized Files (wklej w całości tylko przy edycji)
 - `src/audio.ts` (62 KB)

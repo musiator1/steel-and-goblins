@@ -213,11 +213,421 @@ export function createTerrainGeometry(
   return geo;
 }
 
+// ---------- Static map mesh batching ----------
+
+const PROBE_TIMES = [0.17, 0.91, 2.37, 5.13] as const;
+const ALLOWED_ATTRS = new Set(['position', 'normal', 'uv', 'uv1', 'color']);
+const MATRIX_EPS = 1e-5;
+
+interface ObjSnapshot {
+  obj: THREE.Object3D;
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  scale: THREE.Vector3;
+  visible: boolean;
+  matrixWorld: Float32Array;
+}
+
+interface LightSnapshot {
+  light: THREE.Light;
+  intensity: number;
+}
+
+interface MatSnapshot {
+  mat: THREE.Material;
+  opacity: number;
+  version: number;
+  color?: THREE.Color;
+  emissive?: THREE.Color;
+  emissiveIntensity?: number;
+  map?: THREE.Texture | null;
+  mapOffsetX?: number;
+  mapOffsetY?: number;
+  roughnessMap?: THREE.Texture | null;
+  roughOffsetX?: number;
+  roughOffsetY?: number;
+}
+
+interface GeoSnapshot {
+  geo: THREE.BufferGeometry;
+  posVersion: number;
+  normVersion: number;
+}
+
+function matricesDiffer(a: Float32Array, b: ArrayLike<number>): boolean {
+  for (let i = 0; i < 16; i++) {
+    if (Math.abs(a[i] - b[i]) > MATRIX_EPS) return true;
+  }
+  return false;
+}
+
+function hasOnlyStandardAttrs(geo: THREE.BufferGeometry): boolean {
+  for (const key of Object.keys(geo.attributes)) {
+    if (!ALLOWED_ATTRS.has(key)) return false;
+  }
+  return true;
+}
+
+function getAttrVersion(
+  attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined
+): number {
+  if (!attr) return -1;
+  return 'version' in attr ? attr.version : attr.data.version;
+}
+
+function batchStaticMapMeshes(
+  group: THREE.Group,
+  tracker: ResourceTracker,
+  onUpdate: (time: number) => void
+): void {
+  group.updateMatrixWorld(true);
+
+  const objSnaps: ObjSnapshot[] = [];
+  const lightSnaps: LightSnapshot[] = [];
+  const matSnapMap = new Map<string, MatSnapshot>();
+  const geoSnapMap = new Map<string, GeoSnapshot>();
+  const allMeshes: THREE.Mesh[] = [];
+
+  group.traverse((obj) => {
+    objSnaps.push({
+      obj,
+      pos: obj.position.clone(),
+      quat: obj.quaternion.clone(),
+      scale: obj.scale.clone(),
+      visible: obj.visible,
+      matrixWorld: new Float32Array(obj.matrixWorld.elements),
+    });
+
+    if (obj instanceof THREE.Light) {
+      lightSnaps.push({ light: obj, intensity: obj.intensity });
+    }
+
+    if (
+      obj instanceof THREE.Mesh &&
+      !(obj instanceof THREE.InstancedMesh) &&
+      !(obj instanceof THREE.SkinnedMesh)
+    ) {
+      allMeshes.push(obj);
+
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (matSnapMap.has(mat.uuid)) continue;
+        const snap: MatSnapshot = {
+          mat,
+          opacity: mat.opacity,
+          version: mat.version,
+        };
+        if ('color' in mat && mat.color instanceof THREE.Color) {
+          snap.color = mat.color.clone();
+        }
+        if ('emissive' in mat && mat.emissive instanceof THREE.Color) {
+          snap.emissive = mat.emissive.clone();
+        }
+        if ('emissiveIntensity' in mat && typeof mat.emissiveIntensity === 'number') {
+          snap.emissiveIntensity = mat.emissiveIntensity;
+        }
+        if ('map' in mat && mat.map instanceof THREE.Texture) {
+          snap.map = mat.map;
+          snap.mapOffsetX = mat.map.offset.x;
+          snap.mapOffsetY = mat.map.offset.y;
+        }
+        if ('roughnessMap' in mat && mat.roughnessMap instanceof THREE.Texture) {
+          snap.roughnessMap = mat.roughnessMap;
+          snap.roughOffsetX = mat.roughnessMap.offset.x;
+          snap.roughOffsetY = mat.roughnessMap.offset.y;
+        }
+        matSnapMap.set(mat.uuid, snap);
+      }
+
+      const geo = obj.geometry;
+      if (!geoSnapMap.has(geo.uuid)) {
+        const pos = geo.getAttribute('position');
+        const norm = geo.getAttribute('normal');
+        geoSnapMap.set(geo.uuid, {
+          geo,
+          posVersion: getAttrVersion(pos),
+          normVersion: getAttrVersion(norm),
+        });
+      }
+    }
+  });
+
+  if (allMeshes.length < 2) return;
+
+  const dynamicObjects = new Set<THREE.Object3D>();
+  const dynamicMatUuids = new Set<string>();
+  const dynamicGeoUuids = new Set<string>();
+
+  let probeOk = true;
+  try {
+    for (const t of PROBE_TIMES) {
+      onUpdate(t);
+      group.updateMatrixWorld(true);
+
+      for (const s of objSnaps) {
+        if (s.obj.visible !== s.visible || matricesDiffer(s.matrixWorld, s.obj.matrixWorld.elements)) {
+          dynamicObjects.add(s.obj);
+        }
+      }
+
+      for (const [uuid, ms] of matSnapMap) {
+        if (dynamicMatUuids.has(uuid)) continue;
+        const m = ms.mat;
+        if (m.opacity !== ms.opacity || m.version !== ms.version) {
+          dynamicMatUuids.add(uuid);
+          continue;
+        }
+        if (ms.color && 'color' in m && m.color instanceof THREE.Color && !m.color.equals(ms.color)) {
+          dynamicMatUuids.add(uuid);
+          continue;
+        }
+        if (
+          ms.emissive &&
+          'emissive' in m &&
+          m.emissive instanceof THREE.Color &&
+          !m.emissive.equals(ms.emissive)
+        ) {
+          dynamicMatUuids.add(uuid);
+          continue;
+        }
+        if (
+          ms.emissiveIntensity !== undefined &&
+          'emissiveIntensity' in m &&
+          typeof m.emissiveIntensity === 'number' &&
+          m.emissiveIntensity !== ms.emissiveIntensity
+        ) {
+          dynamicMatUuids.add(uuid);
+          continue;
+        }
+        if (
+          ms.map &&
+          (ms.map.offset.x !== ms.mapOffsetX || ms.map.offset.y !== ms.mapOffsetY)
+        ) {
+          dynamicMatUuids.add(uuid);
+          continue;
+        }
+        if (
+          ms.roughnessMap &&
+          (ms.roughnessMap.offset.x !== ms.roughOffsetX || ms.roughnessMap.offset.y !== ms.roughOffsetY)
+        ) {
+          dynamicMatUuids.add(uuid);
+        }
+      }
+
+      for (const [uuid, gs] of geoSnapMap) {
+        if (dynamicGeoUuids.has(uuid)) continue;
+        const pos = gs.geo.getAttribute('position');
+        const norm = gs.geo.getAttribute('normal');
+        if (
+          getAttrVersion(pos) !== gs.posVersion ||
+          getAttrVersion(norm) !== gs.normVersion
+        ) {
+          dynamicGeoUuids.add(uuid);
+        }
+      }
+    }
+  } catch {
+    probeOk = false;
+  } finally {
+    for (const s of objSnaps) {
+      s.obj.position.copy(s.pos);
+      s.obj.quaternion.copy(s.quat);
+      s.obj.scale.copy(s.scale);
+      s.obj.visible = s.visible;
+    }
+    for (const ls of lightSnaps) {
+      ls.light.intensity = ls.intensity;
+    }
+    for (const ms of matSnapMap.values()) {
+      const m = ms.mat;
+      m.opacity = ms.opacity;
+      if (ms.color && 'color' in m && m.color instanceof THREE.Color) {
+        m.color.copy(ms.color);
+      }
+      if (ms.emissive && 'emissive' in m && m.emissive instanceof THREE.Color) {
+        m.emissive.copy(ms.emissive);
+      }
+      if (
+        ms.emissiveIntensity !== undefined &&
+        'emissiveIntensity' in m &&
+        typeof m.emissiveIntensity === 'number'
+      ) {
+        m.emissiveIntensity = ms.emissiveIntensity;
+      }
+      if (ms.map && ms.mapOffsetX !== undefined && ms.mapOffsetY !== undefined) {
+        ms.map.offset.set(ms.mapOffsetX, ms.mapOffsetY);
+      }
+      if (ms.roughnessMap && ms.roughOffsetX !== undefined && ms.roughOffsetY !== undefined) {
+        ms.roughnessMap.offset.set(ms.roughOffsetX, ms.roughOffsetY);
+      }
+    }
+    group.updateMatrixWorld(true);
+  }
+
+  if (!probeOk) return;
+
+  const groupInv = group.matrixWorld.clone().invert();
+  const buckets = new Map<string, THREE.Mesh[]>();
+
+  for (const mesh of allMeshes) {
+    if (!mesh.visible) continue;
+    if (dynamicObjects.has(mesh)) continue;
+    if (Array.isArray(mesh.material)) continue;
+    if (Object.prototype.hasOwnProperty.call(mesh, 'onBeforeRender')) continue;
+
+    const mat = mesh.material;
+    if (mat.transparent) continue;
+    if (dynamicMatUuids.has(mat.uuid)) continue;
+
+    const geo = mesh.geometry;
+    if (dynamicGeoUuids.has(geo.uuid)) continue;
+    if (!hasOnlyStandardAttrs(geo)) continue;
+
+    const posAttr = geo.getAttribute('position');
+    if (!posAttr) continue;
+
+    const hasNormal = Boolean(geo.getAttribute('normal'));
+    const hasUv = Boolean(geo.getAttribute('uv'));
+    const hasUv1 = Boolean(geo.getAttribute('uv1'));
+    const colorAttr = geo.getAttribute('color');
+    const colorSize = colorAttr ? colorAttr.itemSize : 0;
+
+    const key = [
+      mat.uuid,
+      mesh.castShadow ? 1 : 0,
+      mesh.receiveShadow ? 1 : 0,
+      mesh.renderOrder,
+      mesh.layers.mask,
+      hasNormal ? 1 : 0,
+      hasUv ? 1 : 0,
+      hasUv1 ? 1 : 0,
+      colorSize,
+    ].join('|');
+
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(mesh);
+  }
+
+  const relMat = new THREE.Matrix4();
+  const normalMat = new THREE.Matrix3();
+  const tmpPos = new THREE.Vector3();
+  const tmpNorm = new THREE.Vector3();
+
+  for (const bucket of buckets.values()) {
+    if (bucket.length < 2) continue;
+
+    const first = bucket[0];
+    const hasNormal = Boolean(first.geometry.getAttribute('normal'));
+    const hasUv = Boolean(first.geometry.getAttribute('uv'));
+    const hasUv1 = Boolean(first.geometry.getAttribute('uv1'));
+    const firstColor = first.geometry.getAttribute('color');
+    const colorSize = firstColor ? firstColor.itemSize : 0;
+
+    let totalVerts = 0;
+    for (const mesh of bucket) {
+      const idx = mesh.geometry.index;
+      totalVerts += idx ? idx.count : mesh.geometry.getAttribute('position').count;
+    }
+    if (totalVerts === 0) continue;
+
+    const positions = new Float32Array(totalVerts * 3);
+    const normals = hasNormal ? new Float32Array(totalVerts * 3) : null;
+    const uvs = hasUv ? new Float32Array(totalVerts * 2) : null;
+    const uvs1 = hasUv1 ? new Float32Array(totalVerts * 2) : null;
+    const colors = colorSize > 0 ? new Float32Array(totalVerts * colorSize) : null;
+
+    let cursor = 0;
+    for (const mesh of bucket) {
+      const geo = mesh.geometry;
+      const posAttr = geo.getAttribute('position');
+      const normAttr = normals ? geo.getAttribute('normal') : null;
+      const uvAttr = uvs ? geo.getAttribute('uv') : null;
+      const uv1Attr = uvs1 ? geo.getAttribute('uv1') : null;
+      const colorAttr = colors ? geo.getAttribute('color') : null;
+      const idx = geo.index;
+
+      relMat.multiplyMatrices(groupInv, mesh.matrixWorld);
+      if (normAttr) normalMat.getNormalMatrix(relMat);
+      const flip = relMat.determinant() < 0;
+
+      const writeVert = (vi: number) => {
+        const o3 = cursor * 3;
+        tmpPos.fromBufferAttribute(posAttr, vi).applyMatrix4(relMat);
+        positions[o3] = tmpPos.x;
+        positions[o3 + 1] = tmpPos.y;
+        positions[o3 + 2] = tmpPos.z;
+
+        if (normals && normAttr) {
+          tmpNorm.fromBufferAttribute(normAttr, vi).applyMatrix3(normalMat).normalize();
+          normals[o3] = tmpNorm.x;
+          normals[o3 + 1] = tmpNorm.y;
+          normals[o3 + 2] = tmpNorm.z;
+        }
+        if (uvs && uvAttr) {
+          const o2 = cursor * 2;
+          uvs[o2] = uvAttr.getX(vi);
+          uvs[o2 + 1] = uvAttr.getY(vi);
+        }
+        if (uvs1 && uv1Attr) {
+          const o2 = cursor * 2;
+          uvs1[o2] = uv1Attr.getX(vi);
+          uvs1[o2 + 1] = uv1Attr.getY(vi);
+        }
+        if (colors && colorAttr) {
+          const oc = cursor * colorSize;
+          colors[oc] = colorAttr.getX(vi);
+          if (colorSize >= 2) colors[oc + 1] = colorAttr.getY(vi);
+          if (colorSize >= 3) colors[oc + 2] = colorAttr.getZ(vi);
+          if (colorSize >= 4) colors[oc + 3] = colorAttr.getW(vi);
+        }
+        cursor++;
+      };
+
+      const count = idx ? idx.count : posAttr.count;
+      for (let i = 0; i + 2 < count; i += 3) {
+        const a = idx ? idx.getX(i) : i;
+        const b = idx ? idx.getX(i + 1) : i + 1;
+        const c = idx ? idx.getX(i + 2) : i + 2;
+        writeVert(a);
+        if (flip) {
+          writeVert(c);
+          writeVert(b);
+        } else {
+          writeVert(b);
+          writeVert(c);
+        }
+      }
+
+      mesh.parent?.remove(mesh);
+    }
+
+    const mergedGeo = tracker.trackGeo(new THREE.BufferGeometry());
+    mergedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    if (normals) mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    if (uvs) mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    if (uvs1) mergedGeo.setAttribute('uv1', new THREE.BufferAttribute(uvs1, 2));
+    if (colors) mergedGeo.setAttribute('color', new THREE.BufferAttribute(colors, colorSize));
+    mergedGeo.computeBoundingSphere();
+
+    const mergedMesh = new THREE.Mesh(mergedGeo, first.material);
+    mergedMesh.castShadow = first.castShadow;
+    mergedMesh.receiveShadow = first.receiveShadow;
+    mergedMesh.renderOrder = first.renderOrder;
+    mergedMesh.layers.mask = first.layers.mask;
+    group.add(mergedMesh);
+  }
+}
+
 export function finalizeMapVisual(
   group: THREE.Group,
   tracker: ResourceTracker,
   onUpdate: (time: number) => void
 ): MapVisual {
+  batchStaticMapMeshes(group, tracker, onUpdate);
   return {
     group,
     update: onUpdate,
