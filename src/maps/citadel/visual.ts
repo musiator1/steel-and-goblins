@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoxBlock, MapData } from '../types';
+import type { MapData } from '../types';
 import type { MapVisual } from '../visualTypes';
 import { clamp01, createSeededRng, hash2D, lerp, smoothstep } from '../shared/math';
 import { makeRoofTileTexture, scaleBoxUVs, scaleCylinderSideUVs } from '../shared/textures';
@@ -128,10 +128,6 @@ export function buildCitadelVisual(map: MapData): MapVisual {
   wtRimGeo.rotateY(Math.PI / 8);
   const wtDeckFloorGeo = trackGeo(new THREE.CylinderGeometry(2.40, 2.40, 0.06, 8));
   wtDeckFloorGeo.rotateY(Math.PI / 8);
-  const wtSlitFrameGeo = trackGeo(new THREE.BoxGeometry(0.44, 1.18, 0.22));
-  const wtSlitGlowGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.86, 0.26));
-  const wtTorchCupGeo = trackGeo(new THREE.CylinderGeometry(0.2, 0.1, 0.24, 6));
-  const wtFlameGeo = trackGeo(new THREE.ConeGeometry(0.22, 0.72, 6));
 
   const merlons = createMatrixCollector();
   const animatedFlames: Array<{ mesh: THREE.Mesh; baseScaleY: number; phase: number }> = [];

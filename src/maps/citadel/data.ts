@@ -16,10 +16,6 @@ import { buildTerrainBuffers } from '../shared/terrain';
 export const CITADEL_SEED = 20261226;
 export const CITADEL_BASE_H = 3.8;
 
-const WATCHTOWER_W = 4.8;
-const WATCHTOWER_D = 4.8;
-const WATCHTOWER_BALLISTA_FWD = 0.55;
-
 // ---------- Profil wysokości terenu (ze schodami pod bazy i krużganki) ----------
 
 export function getCitadelHeight(x: number, z: number): number {
